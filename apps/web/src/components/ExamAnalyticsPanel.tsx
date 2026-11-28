@@ -12,6 +12,7 @@ import type { ExamAnalyticsDto, SubmissionReason } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { formatQuestionTypeLabel, formatSubmissionReasonLabel } from "@/lib/examUi";
 import { useToast } from "@/context/toast-context";
+import { CHART_THEME } from "@/lib/chartTheme";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -135,28 +136,21 @@ export function ExamAnalyticsPanel({ examId, rolePrefix }: ExamAnalyticsPanelPro
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={analytics.scoreDistribution}>
-                    <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" opacity={0.65} />
+                    <CartesianGrid {...CHART_THEME.grid} />
                     <XAxis
                       dataKey="bucket"
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
-                      tickLine={{ stroke: "hsl(var(--border))" }}
+                      tick={CHART_THEME.axis.tick}
+                      axisLine={CHART_THEME.axis.line}
+                      tickLine={CHART_THEME.axis.line}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
-                      tickLine={{ stroke: "hsl(var(--border))" }}
+                      tick={CHART_THEME.axis.tick}
+                      axisLine={CHART_THEME.axis.line}
+                      tickLine={CHART_THEME.axis.line}
                     />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        borderColor: "hsl(var(--border))",
-                        color: "hsl(var(--foreground))",
-                        borderRadius: "0.5rem",
-                      }}
-                    />
-                    <Bar dataKey="count" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                    <Tooltip cursor={CHART_THEME.cursor} contentStyle={CHART_THEME.tooltip} />
+                    <Bar dataKey="count" fill={CHART_THEME.series.primary} radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>

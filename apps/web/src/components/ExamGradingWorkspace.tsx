@@ -31,6 +31,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextualOnboarding } from "@/components/ContextualOnboarding";
 
 interface ExamGradingWorkspaceProps {
   examId: string;
@@ -292,6 +293,26 @@ export function ExamGradingWorkspace({
 
   return (
     <div className="space-y-6">
+      <ContextualOnboarding
+        guideId="teacher-grading"
+        badgeLabel="Evaluation & Release"
+        title="Subjective Evaluation &amp; Official Result Publication"
+        description="Objective items score automatically from frozen snapshots; subjective answers require manual marks before student release."
+        steps={[
+          {
+            title: "Review Attempt Responses",
+            detail: "Click any attempt chip below to inspect student answers, allocate marks, and leave rubric feedback.",
+          },
+          {
+            title: "Audit Grade Revisions",
+            detail: "Every mark adjustment appends an immutable entry to the grading revision history.",
+          },
+          {
+            title: "Publish Official Scorecards",
+            detail: "Once pending subjective items reach zero, publish results to unlock student scorecards and PDFs.",
+          },
+        ]}
+      />
       {/* Summary KPIs */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -437,7 +458,7 @@ export function ExamGradingWorkspace({
             </div>
 
             {overview.summary.pendingSubjectiveGradingCount > 0 && rolePrefix === "teacher" && (
-              <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <div className="rounded-md border border-warning-border bg-warning-subtle p-2.5 text-xs text-warning-foreground">
                 Complete the remaining {overview.summary.pendingSubjectiveGradingCount} subjective
                 response(s) before publishing official results. Exceptional provisional release with
                 ungraded subjective items requires administrator authorization.
@@ -445,7 +466,7 @@ export function ExamGradingWorkspace({
             )}
 
             {overview.summary.pendingSubjectiveGradingCount > 0 && rolePrefix === "admin" && (
-              <div className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+              <div className="space-y-2 rounded-md border border-warning-border bg-warning-subtle p-3 text-xs text-warning-foreground">
                 <label className="flex items-start gap-2">
                   <input
                     type="checkbox"
@@ -700,10 +721,10 @@ export function ExamGradingWorkspace({
                                   className={`flex items-center justify-between rounded border px-3 py-1.5 text-xs ${
                                     selected
                                       ? opt.isCorrect
-                                        ? "border-emerald-500/40 bg-emerald-500/10"
-                                        : "border-destructive/40 bg-destructive/10"
+                                        ? "border-success-border bg-success-subtle text-success-foreground"
+                                        : "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
                                       : opt.isCorrect
-                                        ? "border-emerald-500/30 bg-emerald-500/5"
+                                        ? "border-success-border/70 bg-success-subtle/60 text-success-foreground"
                                         : ""
                                   }`}
                                 >

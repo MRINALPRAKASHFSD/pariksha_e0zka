@@ -23,6 +23,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 
 function defaultDueInputValue(): string {
   const d = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -233,6 +234,39 @@ export function TeacherAssignmentsPage() {
       )}
 
       <Card>
+        <DataTableToolbar
+          summary={
+            assignments ? `${assignments.items.length} assignment(s)` : "Loading assignments..."
+          }
+          filterChips={[
+            ...(search.trim()
+              ? [{ key: "q", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") }]
+              : []),
+            ...(courseFilter !== "ALL"
+              ? [
+                  {
+                    key: "course",
+                    label: "Filtered Course",
+                    onRemove: () => setCourseFilter("ALL"),
+                  },
+                ]
+              : []),
+            ...(statusFilter !== "ALL"
+              ? [
+                  {
+                    key: "status",
+                    label: `Status: ${statusFilter}`,
+                    onRemove: () => setStatusFilter("ALL"),
+                  },
+                ]
+              : []),
+          ]}
+          onClearAllFilters={() => {
+            setSearch("");
+            setCourseFilter("ALL");
+            setStatusFilter("ALL");
+          }}
+        />
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
