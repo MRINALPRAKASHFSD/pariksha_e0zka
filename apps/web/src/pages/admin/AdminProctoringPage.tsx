@@ -692,7 +692,7 @@ export function AdminProctoringPage() {
                             {item.status}
                           </Badge>
                           {item.pauseReason && (
-                            <div className="text-xs text-amber-700 dark:text-amber-300">
+                            <div className="text-xs text-warning-foreground">
                               {item.pauseReason}
                             </div>
                           )}
@@ -750,7 +750,7 @@ export function AdminProctoringPage() {
             <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  <ShieldAlert className="h-5 w-5 text-amber-600" />
+                  <ShieldAlert className="h-5 w-5 text-warning" />
                   Integrity Event Timeline
                 </CardTitle>
                 <CardDescription>

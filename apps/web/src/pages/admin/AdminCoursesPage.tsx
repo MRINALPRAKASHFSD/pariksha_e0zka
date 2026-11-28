@@ -24,6 +24,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextualOnboarding } from "@/components/ContextualOnboarding";
+import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 
 export function AdminCoursesPage() {
   const { pushToast } = useToast();
@@ -224,6 +226,27 @@ export function AdminCoursesPage() {
         </Button>
       </div>
 
+      <ContextualOnboarding
+        guideId="admin-courses"
+        badgeLabel="Course Provisioning"
+        title="Course Creation &amp; Student Enrollment"
+        description="Courses bind an assigned instructor to an active student roster for examinations and assignments."
+        steps={[
+          {
+            title: "Create Course Record",
+            detail: "Specify a unique course code, academic term, and assigned faculty instructor.",
+          },
+          {
+            title: "Enroll Candidates",
+            detail: "Open Manage on any course to add individual students or import a CSV roster.",
+          },
+          {
+            title: "Archive Completed Terms",
+            detail: "Archiving locks new mutations while preserving all historical grades and receipts.",
+          },
+        ]}
+      />
+
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Course Filters</CardTitle>
@@ -282,6 +305,42 @@ export function AdminCoursesPage() {
       )}
 
       <Card>
+        <DataTableToolbar
+          summary={
+            coursesData
+              ? `Showing ${coursesData.items.length} of ${coursesData.total} course(s)`
+              : "Loading course directory..."
+          }
+          filterChips={[
+            ...(search.trim()
+              ? [{ key: "search", label: `Query: ${search.trim()}`, onRemove: () => setSearch("") }]
+              : []),
+            ...(semesterFilter.trim()
+              ? [
+                  {
+                    key: "sem",
+                    label: `Term: ${semesterFilter.trim()}`,
+                    onRemove: () => setSemesterFilter(""),
+                  },
+                ]
+              : []),
+            ...(statusFilter !== "ALL"
+              ? [
+                  {
+                    key: "status",
+                    label: statusFilter === "true" ? "Active Only" : "Archived Only",
+                    onRemove: () => setStatusFilter("ALL"),
+                  },
+                ]
+              : []),
+          ]}
+          onClearAllFilters={() => {
+            setSearch("");
+            setSemesterFilter("");
+            setStatusFilter("ALL");
+            setPage(1);
+          }}
+        />
         <CardContent className="p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">

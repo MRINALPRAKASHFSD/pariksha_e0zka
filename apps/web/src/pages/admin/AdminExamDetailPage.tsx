@@ -574,12 +574,12 @@ export function AdminExamDetailPage() {
       <Card
         className={
           exam.preflight.canStartAttempt
-            ? "border-amber-500/40 bg-amber-500/5"
+            ? "border-warning-border bg-warning-subtle/55"
             : "border-primary/30 bg-primary/5"
         }
       >
         <CardContent className="flex items-start gap-3 pt-5 text-sm">
-          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+          <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
           <div className="space-y-1">
             <p className="font-medium">
               Proctoring Requirement: {exam.preflight.mode} — {exam.preflight.bannerLabel}
@@ -960,7 +960,7 @@ export function AdminExamDetailPage() {
                       <li
                         key={opt.id}
                         className={`rounded border px-2.5 py-1 text-xs ${
-                          opt.isCorrect ? "border-emerald-500/40 bg-emerald-500/10 font-medium" : ""
+                          opt.isCorrect ? "border-success-border bg-success-subtle text-success-foreground font-medium" : ""
                         }`}
                       >
                         {opt.label}. {opt.text} {opt.isCorrect ? " (Correct)" : ""}
@@ -1056,7 +1056,7 @@ export function AdminExamDetailPage() {
       {tab === "retakes" && (
         <div className="space-y-6">
           {reviewRequests.some((r) => r.status === "PENDING") && (
-            <Card className="border-amber-500/40 bg-amber-500/5">
+            <Card className="border-warning-border bg-warning-subtle/50">
               <CardHeader className="pb-3">
                 <CardTitle className="text-base">Pending Teacher Retake Review Requests</CardTitle>
                 <CardDescription>
