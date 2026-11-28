@@ -8,8 +8,8 @@ process.env.NODE_ENV = "test";
 process.env.PORT = "4001";
 process.env.CLIENT_ORIGIN = "http://localhost:5174";
 process.env.UPLOAD_DIR = "/tmp/pariksha-test-uploads";
-process.env.AUTH_RATE_LIMIT_MAX_REQUESTS = "200";
-process.env.RATE_LIMIT_MAX_REQUESTS = "2000";
+process.env.AUTH_RATE_LIMIT_MAX_REQUESTS = "1000";
+process.env.RATE_LIMIT_MAX_REQUESTS = "10000";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiDistRoot = path.resolve(__dirname, "../dist");
