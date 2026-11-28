@@ -1,0 +1,20 @@
+# syntax=docker/dockerfile:1
+# Native multi-arch (linux/arm64 + linux/amd64) ClamAV daemon container for Pariksha.
+# Avoids amd64-only upstream clamav/clamav manifests on Apple Silicon hosts.
+FROM alpine:3.21
+
+RUN apk add --no-cache clamav clamav-daemon clamav-libunrar \
+  && mkdir -p /run/clamav /var/lib/clamav \
+  && chown -R clamav:clamav /run/clamav /var/lib/clamav
+
+COPY docker/clamav/clamd.conf /etc/clamav/clamd.conf
+COPY docker/clamav/entrypoint.sh /usr/local/bin/pariksha-clamav-entrypoint.sh
+RUN chmod 644 /etc/clamav/clamd.conf \
+  && chmod 755 /usr/local/bin/pariksha-clamav-entrypoint.sh
+
+EXPOSE 3310
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=20 \
+  CMD clamdscan --config-file=/etc/clamav/clamd.conf --ping 1 || exit 1
+
+ENTRYPOINT ["/usr/local/bin/pariksha-clamav-entrypoint.sh"]
