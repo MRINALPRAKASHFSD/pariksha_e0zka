@@ -1,0 +1,27 @@
+# Pariksha Release Readiness Checklist & Sign-Off Gates
+
+## Pre-Release Automated Gates
+- [x] `npm run typecheck` passes across `@pariksha/shared`, `@pariksha/api`, and `@pariksha/web`.
+- [x] `npm run lint` passes cleanly with zero errors or warnings.
+- [x] `npm run build` succeeds with lazy-loaded frontend chunk splitting (`389.91 kB` initial JS chunk, `120.58 kB` gzip).
+- [x] All Vitest unit and PostgreSQL integration suites pass (`208` total tests across `27` files: `3` shared, `182` API on `pariksha_test`, `23` web).
+- [x] All Playwright Chromium & WebKit E2E tests pass (`10` suites including multi-viewport light/dark UI checks and automated grading/scorecard/PDF verification).
+- [x] Both `pariksha` and `pariksha_test` have all 9 Prisma migrations applied cleanly (`Database schema is up to date!`).
+- [x] Historical grading integrity hardened (`parseFrozenAnswerKeySnapshot`): finalized attempts never fall back to mutable live questions; malformed/missing frozen snapshots block publication with `409 UNRELIABLE_HISTORICAL_SNAPSHOT`; `pariksha` dev DB backfill verified (`8` attempts, `21` objective grades, `5` unpublished results, `11` pending subjective).
+- [x] Full PostgreSQL (`pg_dump` `315 ms` -> isolated `pg_restore` `159 ms`, 100% row/constraint/trigger parity + live immutability trigger check) and private upload storage (`36 ms`, SHA-256 parity) backup/restoration drill passed.
+- [x] Isolated staging `NODE_ENV=production` administrator bootstrap verified end-to-end (`0` default admins, strong password validation, zero credential output, audit log creation, duplicate guard, dev-script refusal in production).
+- [x] **Docker Engine Build & Isolated HTTPS Staging Stack Verified on Apple Silicon (`aarch64`)**: Built `Dockerfile.api` (`500MB`), `Dockerfile.web` (`77.8MB`), `Dockerfile.migrator` (`1.21GB`), and native multi-arch `Dockerfile.clamav` (`90.4MB`) under Docker `29.9.3` / Compose `v5.7.0`. All containers (`postgres`, `clamav`, `api`, `web`) reported `healthy`, `migrator` applied all 9 migrations and exited `0`, and HTTPS (`127.0.0.1:8443`) preserved HSTS + `COOKIE_SECURE=true` (`Secure; HttpOnly; SameSite=Lax`) and WSS Socket.IO.
+- [x] **Live Runtime Container Dependency Audit Passed**: Inspected `pariksha-staging-api-1` (`uid=1000(node)`, `108` runtime packages, native `libquery_engine-linux-musl-arm64-openssl-3.0.x.so.node`): confirmed `prisma`, `@prisma/config`, `@prisma/engines`, `deepmerge-ts`, `effect`, `tsx`, `vitest`, `playwright`, `react`, and `recharts` are ALL **ABSENT** (`0` runtime advisories) while live Prisma queries succeed.
+- [x] **Live ClamAV Daemon Verification Passed**: Verified `freshclam` signature initialization (`main.cvd` `84.9M`, `daily.cvd` `22.4M`, `bytecode.cvd` `275.1K`), `PONG` readiness, clean PDF & submission uploads (`201`), authorized retrieval (`200`), harmless EICAR rejection (`400 MALWARE_DETECTED`), `docker pause` timeout (`503 MALWARE_SCANNER_TIMEOUT`), `docker stop` outage (`503 MALWARE_SCANNER_FAILED`), `docker start` recovery (`201` clean / `400` EICAR), and zero leftover `/tmp/pariksha-scan-*` temp files.
+- [x] **Full Containerized Staging Smoke Test & Restart Persistence Passed**: Verified admin/teacher/student HTTPS auth, WSS Socket.IO, assignment uploads, exam creation/approval, production unproctored block (`403`), preflight, autosave, two-strike auto-submit (`PRK-20261128-4A375047`), retake restriction (`409`), grading, publication, `%PDF-` marksheet (`22,057` bytes), analytics, unauthorized rejection (`401`/`403`), and post-restart (`docker restart api`) persistence.
+- [x] Isolated load benchmark completed for 10, 50, and 100 concurrent candidates with 0 errors (`test:load`).
+- [x] `.gitignore`, `.dockerignore`, and Git tracked-file audit confirm zero committed `.env` secrets, uploads, dumps, or test artifacts.
+
+## Target Infrastructure & Physical Sign-Off Blockers (Complete Before Public Launch)
+- [ ] **Physical Browser Proctoring Sign-Off**: Execute live manual verification on physical macOS **Chrome** and **Safari** using the dedicated active exam `CS405 [PHYSICAL VERIFICATION] Safari & Chrome Hardware Proctoring Suite` ([PROCTORING_GUIDE.md](file:///Users/mrinalprakash/Library/Mobile%20Documents/com~apple~CloudDocs/parishka_eOzka/docs/PROCTORING_GUIDE.md)).
+- [ ] **Managed Production Infrastructure Provisioning**: Provision managed TLS PostgreSQL 16 (with PITR enabled), encrypted persistent volume for `UPLOAD_DIR`, institutional HTTPS domain + trusted CA TLS certificate + reverse proxy, centralized JSON log aggregation + error monitoring, execute `node apps/api/dist/cli/bootstrapProdAdmin.js` once, and (on upgrades with legacy finalized attempts) run `node apps/api/dist/cli/backfillHistoricalGrading.js --dry-run` followed by execution once.
+- [ ] **GitHub Actions CI Green on `main`**: Push reviewed branch with team approval and confirm full workflow execution on GitHub-hosted Linux runner.
+
+## Final Go / No-Go Decision
+- **Local / Controlled Docker Staging Environment**: **GO (VERIFIED)** — All 4 production images, migrations, HTTPS `COOKIE_SECURE=true`, WSS Socket.IO, live ClamAV screening, runtime dependency pruning, and container restart persistence passed on Apple Silicon.
+- **General Public Production Cutover**: **NO-GO UNTIL PHYSICAL BROWSER & MANAGED INFRASTRUCTURE SIGN-OFF PASS** (physical Safari/Chrome hardware verification, managed HTTPS/TLS CA + PostgreSQL PITR provisioning, and GitHub Actions CI green on `main`).
