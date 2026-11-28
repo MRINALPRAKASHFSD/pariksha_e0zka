@@ -5,6 +5,7 @@ import {
   ExamStatus,
   ExtensionStrikeMode,
   IntegrityEventType,
+  OfficialResultPolicy,
   QuestionType,
   ScreenSurfacePolicy,
   UserRole,
@@ -265,6 +266,7 @@ export const submitPreflightHandshakeSchema = z.object({
 
 export const startExamAttemptSchema = z.object({
   preflightToken: z.string().trim().min(16).max(256).optional(),
+  confirmRetake: z.boolean().optional(),
 });
 
 export const integrityEventTypeValues = [
@@ -400,6 +402,7 @@ export const createExamSchema = z
     windowStart: z.string().datetime({ offset: true }),
     windowEnd: z.string().datetime({ offset: true }),
     maxAttempts: z.coerce.number().int().min(1).max(10).optional().default(1),
+    isPracticeExam: z.boolean().optional().default(false),
     shuffleQuestions: z.boolean().optional().default(false),
     shuffleOptions: z.boolean().optional().default(false),
   })
@@ -418,6 +421,7 @@ export const updateExamSchema = z
     windowStart: z.string().datetime({ offset: true }).optional(),
     windowEnd: z.string().datetime({ offset: true }).optional(),
     maxAttempts: z.coerce.number().int().min(1).max(10).optional(),
+    isPracticeExam: z.boolean().optional(),
     shuffleQuestions: z.boolean().optional(),
     shuffleOptions: z.boolean().optional(),
   })
@@ -552,7 +556,15 @@ export const adminApproveExamSchema = z
     windowEnd: z.string().datetime({ offset: true }).optional(),
     durationMinutes: z.coerce.number().int().min(1).max(600).optional(),
     maxAttempts: z.coerce.number().int().min(1).max(10).optional(),
+    isPracticeExam: z.boolean().optional(),
+    allowRetakeAfterManualSubmit: z.boolean().optional(),
+    allowRetakeAfterExpiration: z.boolean().optional(),
+    allowRetakeAfterViolation: z.boolean().optional(),
+    allowRetakeAfterTermination: z.boolean().optional(),
+    requireAdminRetakeAuthorization: z.boolean().optional(),
+    retakeCooldownMinutes: z.coerce.number().int().min(0).max(10080).optional(),
     passingMarks: z.coerce.number().min(0).max(100000).optional(),
+    allowReview: z.boolean().optional(),
     allowUnproctoredDev: z.boolean().optional(),
     activateImmediately: z.boolean().optional().default(false),
   })
@@ -574,6 +586,13 @@ export const adminUpdateExamConfigSchema = z
     windowEnd: z.string().datetime({ offset: true }).optional(),
     durationMinutes: z.coerce.number().int().min(1).max(600).optional(),
     maxAttempts: z.coerce.number().int().min(1).max(10).optional(),
+    isPracticeExam: z.boolean().optional(),
+    allowRetakeAfterManualSubmit: z.boolean().optional(),
+    allowRetakeAfterExpiration: z.boolean().optional(),
+    allowRetakeAfterViolation: z.boolean().optional(),
+    allowRetakeAfterTermination: z.boolean().optional(),
+    requireAdminRetakeAuthorization: z.boolean().optional(),
+    retakeCooldownMinutes: z.coerce.number().int().min(0).max(10080).optional(),
     passingMarks: z.coerce.number().min(0).max(100000).optional(),
     isEnabled: z.boolean().optional(),
     allowUnproctoredDev: z.boolean().optional(),
@@ -608,6 +627,71 @@ export const adminCreateExamVersionSchema = z
 
 export const adminForceTerminateAttemptSchema = z.object({
   reason: z.string().trim().min(3).max(500).optional(),
+});
+
+export const adminCreateRetakeAuthorizationSchema = z.object({
+  studentId: z.string().uuid("Select a valid enrolled student"),
+  permittedAttempts: z.coerce.number().int().min(1).max(10).optional().default(1),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Authorization reason must be at least 5 characters")
+    .max(2000),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+  bypassCooldown: z.boolean().optional().default(true),
+  reviewRequestId: z.string().uuid().optional(),
+});
+
+export const adminRevokeRetakeAuthorizationSchema = z.object({
+  reason: z.string().trim().min(3, "Revocation reason must be at least 3 characters").max(1000).optional(),
+});
+
+export const teacherRequestRetakeReviewSchema = z.object({
+  studentId: z.string().uuid("Select a valid student"),
+  reason: z.string().trim().min(5, "Review request reason must be at least 5 characters").max(2000),
+});
+
+export const officialResultPolicyValues = [
+  OfficialResultPolicy.HIGHEST_SCORE,
+  OfficialResultPolicy.LATEST_ATTEMPT,
+  OfficialResultPolicy.FIRST_ATTEMPT,
+  OfficialResultPolicy.AVERAGE_SCORE,
+] as const;
+
+export const updateExamGradingPolicySchema = z.object({
+  resultSelectionPolicy: z.enum(officialResultPolicyValues).optional(),
+  partialCreditEnabled: z.boolean().optional(),
+  negativeMarkingEnabled: z.boolean().optional(),
+  allowReview: z.boolean().optional(),
+});
+
+export const gradeAttemptQuestionSchema = z.object({
+  awardedMarks: z.coerce.number().min(-1000).max(10000),
+  feedback: z.string().trim().max(4000).nullable().optional(),
+  reason: z.string().trim().min(2).max(500).optional(),
+});
+
+export const publishExamResultsSchema = z
+  .object({
+    remarks: z.string().trim().max(2000).optional(),
+    recalculateFirst: z.boolean().optional().default(true),
+    allowIncomplete: z.boolean().optional().default(false),
+    provisionalReason: z.string().trim().max(500).optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.allowIncomplete && (!val.provisionalReason || val.provisionalReason.trim().length < 8)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["provisionalReason"],
+        message:
+          "A provisional release reason (at least 8 characters) is required when publishing incomplete subjective grades.",
+      });
+    }
+  });
+
+export const adminResolveRetakeReviewSchema = z.object({
+  status: z.enum(["APPROVED", "DISMISSED"]),
+  resolutionNote: z.string().trim().max(1000).optional(),
 });
 
 export const saveExamAnswerSchema = z.object({
@@ -670,4 +754,7 @@ export type RecordIntegrityEventInput = z.infer<typeof recordIntegrityEventSchem
 export type ExamHeartbeatInput = z.infer<typeof examHeartbeatSchema>;
 export type ResumeAttemptInput = z.infer<typeof resumeAttemptSchema>;
 export type AdminProctoringAttemptsQueryInput = z.infer<typeof adminProctoringAttemptsQuerySchema>;
-export type AdminProctoringEventsQueryInput = z.infer<typeof adminProctoringEventsQuerySchema>;
+export type AdminResolveRetakeReviewInput = z.infer<typeof adminResolveRetakeReviewSchema>;
+export type UpdateExamGradingPolicyInput = z.infer<typeof updateExamGradingPolicySchema>;
+export type GradeAttemptQuestionInput = z.infer<typeof gradeAttemptQuestionSchema>;
+export type PublishExamResultsInput = z.infer<typeof publishExamResultsSchema>;
