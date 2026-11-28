@@ -1,14 +1,18 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  History,
   Lock,
   Play,
   Receipt,
+  RotateCcw,
   Search,
   ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import type {
   PaginatedResult,
@@ -17,7 +21,13 @@ import type {
 } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { useToast } from "@/context/toast-context";
-import { formatDateTimeShort } from "@/lib/examUi";
+import {
+  formatAttemptStatusLabel,
+  formatDateTimeShort,
+  formatEligibilityStatusLabel,
+  formatSubmissionReasonLabel,
+  getEligibilityBadgeVariant,
+} from "@/lib/examUi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,9 +54,13 @@ export function StudentExamsPage() {
   const [error, setError] = useState<string | null>(null);
 
   const [selectedStartExam, setSelectedStartExam] = useState<StudentExamListItemDto | null>(null);
+  const [selectedRetakeExam, setSelectedRetakeExam] = useState<StudentExamListItemDto | null>(null);
   const [startingExamId, setStartingExamId] = useState<string | null>(null);
 
+  const loadSeqRef = useRef(0);
+
   const loadExams = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -59,11 +73,13 @@ export function StudentExamsPage() {
       const res = await apiRequest<PaginatedResult<StudentExamListItemDto>>(
         `/student/exams?${params.toString()}`,
       );
+      if (seq !== loadSeqRef.current) return;
       setData(res);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof ApiClientError ? err.message : "Failed to load examinations.");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [filter, search]);
 
@@ -71,13 +87,15 @@ export function StudentExamsPage() {
     void loadExams();
   }, [loadExams]);
 
-  const handleStartExam = async (exam: StudentExamListItemDto) => {
+  const handleStartExam = async (exam: StudentExamListItemDto, isRetake = false) => {
     setStartingExamId(exam.id);
     try {
       const attempt = await apiRequest<StudentExamAttemptDto>(`/student/exams/${exam.id}/start`, {
         method: "POST",
+        body: JSON.stringify(isRetake ? { confirmRetake: true } : {}),
       });
       setSelectedStartExam(null);
+      setSelectedRetakeExam(null);
       navigate(`/student/exams/${exam.id}/attempt/${attempt.id}`);
     } catch (err) {
       pushToast({
@@ -90,13 +108,22 @@ export function StudentExamsPage() {
     }
   };
 
+  const handleContinueAuthorizedRetake = async (exam: StudentExamListItemDto) => {
+    if (exam.requiresPreflight) {
+      setSelectedRetakeExam(null);
+      navigate(`/student/exams/${exam.id}/preflight?retake=1`);
+      return;
+    }
+    await handleStartExam(exam, true);
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Examinations</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            View upcoming and active examinations for your enrolled courses, check delivery requirements, and resume attempts.
+            View upcoming and active examinations, track attempt eligibility, and inspect your immutable submission receipts.
           </p>
         </div>
 
@@ -142,124 +169,193 @@ export function StudentExamsPage() {
       {loading ? (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-36 w-full" />
+            <Skeleton key={idx} className="h-40 w-full" />
           ))}
         </div>
       ) : data && data.items.length > 0 ? (
         <div className="grid gap-4 md:grid-cols-2">
-          {data.items.map((exam) => (
-            <Card key={exam.id} className="flex flex-col justify-between">
-              <CardHeader className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant="outline">{exam.courseCode}</Badge>
-                  <Badge
-                    variant={
-                      exam.eligibilityStatus === "AVAILABLE" ||
-                      exam.eligibilityStatus === "IN_PROGRESS"
-                        ? "success"
-                        : exam.eligibilityStatus === "COMPLETED"
-                          ? "default"
-                          : exam.eligibilityStatus === "PROCTORING_UNAVAILABLE" ||
-                              exam.eligibilityStatus === "PAUSED"
-                            ? "warning"
-                            : "outline"
-                    }
-                  >
-                    {exam.eligibilityStatus.replace(/_/g, " ")}
-                  </Badge>
-                  <Badge variant="outline">v{exam.version}</Badge>
-                  {exam.allowUnproctoredDev ? (
-                    <Badge variant="warning">Dev Unproctored</Badge>
-                  ) : (
-                    <Badge variant="outline">Proctoring Required</Badge>
-                  )}
-                </div>
+          {data.items.map((exam) => {
+            const elig = exam.eligibility;
+            const isFinalizedNoRetake =
+              exam.hasPreviousAttempts && !exam.canResume && !exam.canRetake;
 
-                <div>
-                  <CardTitle className="text-lg">{exam.title}</CardTitle>
-                  <CardDescription className="mt-1">
-                    {exam.courseTitle} · {exam.questionCount} questions · {exam.totalMarks} marks
-                    (Pass {exam.passingMarks})
-                  </CardDescription>
-                </div>
-              </CardHeader>
-
-              <CardContent className="space-y-4">
-                <div className="space-y-1 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-1.5">
-                    <Clock className="h-3.5 w-3.5" />
-                    Duration: {exam.durationMinutes} min · Attempts used: {exam.attemptsUsed} /{" "}
-                    {exam.maxAttempts}
-                  </div>
-                  <div>
-                    Window: {formatDateTimeShort(exam.windowStart)} →{" "}
-                    {formatDateTimeShort(exam.windowEnd)}
-                  </div>
-                </div>
-
-                {exam.eligibilityReason && (
-                  <div className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                    {exam.eligibilityStatus === "PROCTORING_UNAVAILABLE" && (
-                      <span className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
-                        <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                        <span>{exam.eligibilityReason}</span>
-                      </span>
+            return (
+              <Card key={exam.id} className="flex flex-col justify-between">
+                <CardHeader className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="outline">{exam.courseCode}</Badge>
+                    <Badge variant={getEligibilityBadgeVariant(exam.eligibilityStatus)}>
+                      {formatEligibilityStatusLabel(exam.eligibilityStatus, exam.canResume)}
+                    </Badge>
+                    {exam.eligibilityStatus === "RETAKE_AVAILABLE" && (
+                      <Badge variant="success">Retake Available</Badge>
                     )}
-                    {exam.eligibilityStatus !== "PROCTORING_UNAVAILABLE" && exam.eligibilityReason}
+                    {exam.eligibilityStatus === "RETAKE_AUTHORIZED" && (
+                      <Badge variant="outline">Previously Attempted</Badge>
+                    )}
+                    {exam.eligibilityStatus === "AUTO_SUBMITTED" && !exam.canRetake && (
+                      <Badge variant="destructive">Retake Restricted</Badge>
+                    )}
+                    {isFinalizedNoRetake && exam.eligibilityStatus === "ALREADY_SUBMITTED" && (
+                      <Badge variant="outline">COMPLETED</Badge>
+                    )}
+                    <Badge variant="outline">v{exam.version}</Badge>
+                    {exam.isPracticeExam && <Badge variant="outline">Practice Exam</Badge>}
+                    {exam.allowUnproctoredDev ? (
+                      <Badge variant="warning">Dev Unproctored</Badge>
+                    ) : (
+                      <Badge variant="outline">Proctoring Required</Badge>
+                    )}
                   </div>
-                )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  {exam.canResume && exam.activeAttemptId ? (
-                    <Button
-                      onClick={() =>
-                        navigate(`/student/exams/${exam.id}/attempt/${exam.activeAttemptId}`)
-                      }
+                  <div>
+                    <CardTitle className="text-lg">{exam.title}</CardTitle>
+                    <CardDescription className="mt-1">
+                      {exam.courseTitle} · {exam.questionCount} questions · {exam.totalMarks} marks
+                      (Pass {exam.passingMarks})
+                    </CardDescription>
+                  </div>
+                </CardHeader>
+
+                <CardContent className="space-y-4">
+                  <div className="space-y-1 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5" />
+                        Duration: {exam.durationMinutes} min
+                      </span>
+                      <span className="font-medium text-foreground">
+                        Attempts Used: {exam.attemptsUsed} / {exam.maxAttempts}
+                      </span>
+                      <span>Remaining: {exam.attemptsRemaining}</span>
+                    </div>
+                    <div>
+                      Window: {formatDateTimeShort(exam.windowStart)} →{" "}
+                      {formatDateTimeShort(exam.windowEnd)}
+                    </div>
+                  </div>
+
+                  {/* Previous Submission / Attempt Context Box */}
+                  {exam.hasPreviousAttempts && exam.latestSubmission && !exam.canResume && (
+                    <div
+                      className={`space-y-1 rounded-md border px-3 py-2 text-xs ${
+                        exam.latestAttemptStatus === "AUTO_SUBMITTED"
+                          ? "border-destructive/40 bg-destructive/5"
+                          : "bg-muted/40"
+                      }`}
                     >
-                      <Play className="h-4 w-4" />
-                      Resume Examination
-                    </Button>
-                  ) : exam.canStart && exam.eligibilityStatus === "PREFLIGHT_REQUIRED" ? (
-                    <Button
-                      onClick={() => navigate(`/student/exams/${exam.id}/preflight`)}
-                    >
-                      <Play className="h-4 w-4" />
-                      Verify &amp; Start
-                    </Button>
-                  ) : exam.canStart ? (
-                    <Button onClick={() => setSelectedStartExam(exam)}>
-                      <Play className="h-4 w-4" />
-                      Start Examination
-                    </Button>
-                  ) : exam.latestSubmission ? (
-                    <Button
-                      variant="outline"
-                      onClick={() =>
-                        navigate(
-                          `/student/exams/${exam.id}/attempt/${exam.latestSubmission!.attemptId}`,
-                        )
-                      }
-                    >
-                      <Receipt className="h-4 w-4" />
-                      View Submission Receipt
-                    </Button>
-                  ) : (
-                    <Button variant="outline" disabled>
-                      <Lock className="h-4 w-4" />
-                      Unavailable
-                    </Button>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-foreground">
+                          Attempt #{exam.latestSubmission.attemptNumber}:{" "}
+                          {formatAttemptStatusLabel(exam.latestSubmission.status)}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono text-xs">
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          {exam.latestSubmission.receiptCode}
+                        </span>
+                      </div>
+                      <div className="text-muted-foreground">
+                        Reason: <strong>{formatSubmissionReasonLabel(exam.latestSubmission.reason)}</strong>{" "}
+                        · Submitted {formatDateTimeShort(exam.latestSubmission.submittedAt)}
+                        {exam.latestSubmission.finalViolationCount > 0 && (
+                          <span className="ml-1 font-medium text-destructive">
+                            · Violations recorded: {exam.latestSubmission.finalViolationCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   )}
 
-                  {exam.latestSubmission && (
-                    <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
-                      <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                      {exam.latestSubmission.receiptCode}
-                    </span>
+                  {/* Eligibility / Restriction Message */}
+                  {(exam.retakeRestrictionReason || exam.eligibilityMessage) && (
+                    <div
+                      className={`rounded-md border px-3 py-2 text-xs ${
+                        exam.retakeRestrictionReason && isFinalizedNoRetake
+                          ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                          : exam.eligibilityStatus === "RETAKE_AUTHORIZED"
+                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                            : "bg-muted/40 text-muted-foreground"
+                      }`}
+                    >
+                      <span className="flex items-start gap-1.5">
+                        {exam.retakeRestrictionReason && isFinalizedNoRetake ? (
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                        ) : exam.eligibilityStatus === "RETAKE_AUTHORIZED" ? (
+                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                        ) : null}
+                        <span>{exam.retakeRestrictionReason ?? exam.eligibilityMessage}</span>
+                      </span>
+                    </div>
                   )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+
+                  {/* Primary & Historical Actions */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {exam.canResume && exam.activeAttemptId ? (
+                        <Button
+                          onClick={() =>
+                            navigate(`/student/exams/${exam.id}/attempt/${exam.activeAttemptId}`)
+                          }
+                        >
+                          <Play className="h-4 w-4" />
+                          Resume Examination
+                        </Button>
+                      ) : exam.canRetake && exam.hasPreviousAttempts ? (
+                        <Button
+                          variant={exam.eligibilityStatus === "RETAKE_AUTHORIZED" ? "default" : "outline"}
+                          onClick={() => setSelectedRetakeExam(exam)}
+                        >
+                          <RotateCcw className="h-4 w-4" />
+                          Retake Examination
+                        </Button>
+                      ) : exam.canStart && !exam.hasPreviousAttempts && exam.requiresPreflight ? (
+                        <Button onClick={() => navigate(`/student/exams/${exam.id}/preflight`)}>
+                          <Play className="h-4 w-4" />
+                          Verify &amp; Start
+                        </Button>
+                      ) : exam.canStart && !exam.hasPreviousAttempts ? (
+                        <Button onClick={() => setSelectedStartExam(exam)}>
+                          <Play className="h-4 w-4" />
+                          Start Examination
+                        </Button>
+                      ) : (
+                        <Button variant="outline" disabled>
+                          <Lock className="h-4 w-4" />
+                          {exam.hasPreviousAttempts ? "Start Disabled" : "Unavailable"}
+                        </Button>
+                      )}
+
+                      {exam.latestSubmission && !exam.canResume && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            navigate(
+                              `/student/exams/${exam.id}/attempt/${exam.latestSubmission!.attemptId}`,
+                            )
+                          }
+                        >
+                          <Receipt className="h-4 w-4" />
+                          View Submission Receipt
+                        </Button>
+                      )}
+                    </div>
+
+                    {exam.hasPreviousAttempts && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => navigate(`/student/exams/${exam.id}/history`)}
+                      >
+                        <History className="h-4 w-4" />
+                        Attempt History ({elig.attemptsUsed})
+                      </Button>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       ) : (
         <Card>
@@ -273,7 +369,11 @@ export function StudentExamsPage() {
         </Card>
       )}
 
-      <Dialog open={selectedStartExam !== null} onOpenChange={(open) => !open && setSelectedStartExam(null)}>
+      {/* Fresh Unproctored Start Dialog */}
+      <Dialog
+        open={selectedStartExam !== null}
+        onOpenChange={(open) => !open && setSelectedStartExam(null)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{selectedStartExam?.title}</DialogTitle>
@@ -290,8 +390,12 @@ export function StudentExamsPage() {
 
               <ul className="space-y-1 text-xs text-muted-foreground">
                 <li>• Duration: {selectedStartExam.durationMinutes} minutes (capped at window close)</li>
-                <li>• Questions: {selectedStartExam.questionCount} ({selectedStartExam.totalMarks} marks)</li>
-                <li>• Attempts used: {selectedStartExam.attemptsUsed} of {selectedStartExam.maxAttempts}</li>
+                <li>
+                  • Questions: {selectedStartExam.questionCount} ({selectedStartExam.totalMarks} marks)
+                </li>
+                <li>
+                  • Attempts used: {selectedStartExam.attemptsUsed} of {selectedStartExam.maxAttempts}
+                </li>
                 <li>• Answers autosave directly to the server; no browser localStorage is used.</li>
               </ul>
 
@@ -310,9 +414,123 @@ export function StudentExamsPage() {
                 </Button>
                 <Button
                   disabled={startingExamId === selectedStartExam.id}
-                  onClick={() => void handleStartExam(selectedStartExam)}
+                  onClick={() => void handleStartExam(selectedStartExam, false)}
                 >
                   {startingExamId === selectedStartExam.id ? "Starting..." : "Begin Attempt Now"}
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Mandatory Retake Confirmation Dialog */}
+      <Dialog
+        open={selectedRetakeExam !== null}
+        onOpenChange={(open) => !open && setSelectedRetakeExam(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              You have already attempted this examination.
+            </DialogTitle>
+            <DialogDescription>
+              Confirm your previous attempt record and applicable retake rules before creating a new examination attempt.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedRetakeExam && (
+            <div className="space-y-4 text-sm">
+              <div className="grid gap-2 rounded-md border bg-muted/40 p-3 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="text-muted-foreground">Previous Attempt:</span>{" "}
+                  <strong>#{selectedRetakeExam.eligibility.latestAttemptNumber ?? 1}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Previous Status:</span>{" "}
+                  <strong>
+                    {formatAttemptStatusLabel(selectedRetakeExam.eligibility.latestAttemptStatus)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Previous Reason:</span>{" "}
+                  <strong>
+                    {formatSubmissionReasonLabel(
+                      selectedRetakeExam.eligibility.latestSubmissionReason,
+                    )}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Submission Date:</span>{" "}
+                  <strong>
+                    {formatDateTimeShort(selectedRetakeExam.eligibility.latestSubmittedAt)}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Attempts Consumed:</span>{" "}
+                  <strong>{selectedRetakeExam.attemptsUsed}</strong>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Remaining Attempts:</span>{" "}
+                  <strong>{selectedRetakeExam.attemptsRemaining}</strong>
+                </div>
+                {selectedRetakeExam.eligibility.latestReceiptCode && (
+                  <div className="sm:col-span-2">
+                    <span className="text-muted-foreground">Previous Receipt:</span>{" "}
+                    <strong className="font-mono">
+                      {selectedRetakeExam.eligibility.latestReceiptCode}
+                    </strong>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+                <p className="font-semibold text-foreground">Applicable Examination &amp; Immutability Rules</p>
+                <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                  <li>
+                    Your previous submission, saved answers, receipt, and integrity logs remain{" "}
+                    <strong className="text-foreground">permanently immutable</strong> and will not be overwritten.
+                  </li>
+                  <li>
+                    Proceeding will initiate{" "}
+                    <strong className="text-foreground">
+                      Attempt #{selectedRetakeExam.attemptsUsed + 1}
+                    </strong>{" "}
+                    ({selectedRetakeExam.durationMinutes} min,{" "}
+                    {selectedRetakeExam.requiresPreflight
+                      ? `mandatory camera/screen/fullscreen preflight & ${selectedRetakeExam.preflight.requirements.violationThreshold}-strike monitoring required`
+                      : "server-timed delivery"}
+                    ).
+                  </li>
+                </ul>
+              </div>
+
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button variant="outline" onClick={() => setSelectedRetakeExam(null)}>
+                  Cancel
+                </Button>
+                {selectedRetakeExam.latestSubmission && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const target = selectedRetakeExam.latestSubmission!;
+                      const exId = selectedRetakeExam.id;
+                      setSelectedRetakeExam(null);
+                      navigate(`/student/exams/${exId}/attempt/${target.attemptId}`);
+                    }}
+                  >
+                    <Receipt className="h-4 w-4" />
+                    View Previous Submission
+                  </Button>
+                )}
+                <Button
+                  disabled={startingExamId === selectedRetakeExam.id}
+                  onClick={() => void handleContinueAuthorizedRetake(selectedRetakeExam)}
+                >
+                  {startingExamId === selectedRetakeExam.id
+                    ? "Starting..."
+                    : "Continue to Authorized Retake"}
                 </Button>
               </div>
             </div>
