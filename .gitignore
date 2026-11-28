@@ -10,6 +10,8 @@ build/
 .env
 .env.*
 !.env.example
+!.env.production.example
+!.env.staging.example
 prisma/.env
 apps/**/.env
 apps/**/.env.*
@@ -20,8 +22,11 @@ secrets/
 # Storage, uploads & logs
 storage/
 uploads/
+backups/
 logs/
 *.log
+*.dump
+*.sql.gz
 
 # Testing & coverage
 coverage/

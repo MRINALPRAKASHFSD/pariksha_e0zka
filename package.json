@@ -18,7 +18,14 @@
     "db:migrate": "npm run db:migrate -w @pariksha/api",
     "db:migrate:deploy": "npm run db:migrate:deploy -w @pariksha/api",
     "db:status": "npm run db:status -w @pariksha/api",
-    "db:seed": "npm run db:seed -w @pariksha/api"
+    "db:backfill:grading": "tsx apps/api/scripts/backfill-historical-grading.ts",
+    "prod:backfill-grading": "npm run prod:backfill-grading -w @pariksha/api",
+    "db:seed": "npm run db:seed -w @pariksha/api",
+    "db:seed:demo": "tsx apps/api/scripts/seed-dev-demo.ts",
+    "dev:users": "tsx apps/api/scripts/dev-account-cli.ts list",
+    "dev:reset-password": "tsx apps/api/scripts/dev-account-cli.ts reset-password",
+    "dev:bootstrap-admin": "tsx apps/api/scripts/dev-account-cli.ts bootstrap-admin",
+    "prod:bootstrap-admin": "npm run prod:bootstrap-admin -w @pariksha/api"
   },
   "devDependencies": {
     "@eslint/js": "^9.22.0",
