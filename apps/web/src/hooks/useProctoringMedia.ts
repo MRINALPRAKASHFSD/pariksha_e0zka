@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScreenSurfacePolicy } from "@pariksha/shared";
+import {
+  exitDocumentFullscreen,
+  isDomFullscreenActive,
+  isFullscreenApiSupported,
+  isWindowFullscreenWithoutDomApi,
+  requestDocumentFullscreen,
+  subscribeFullscreenChange,
+} from "@/lib/fullscreen";
 
 export type ClientMediaPermissionStatus = "UNKNOWN" | "GRANTED" | "DENIED" | "UNAVAILABLE";
 
@@ -13,6 +21,7 @@ export interface ProctoringMediaState {
   screenShareActive: boolean;
   displaySurface: "monitor" | "window" | "browser" | "unknown";
   fullscreenActive: boolean;
+  windowMaximizedOnly: boolean;
   lastError: string | null;
   cameraStream: MediaStream | null;
   screenStream: MediaStream | null;
@@ -78,10 +87,9 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
     typeof navigator !== "undefined" &&
     typeof navigator.mediaDevices !== "undefined" &&
     typeof navigator.mediaDevices.getDisplayMedia === "function";
-  const fullscreenAvailable =
-    typeof document !== "undefined" && typeof document.documentElement?.requestFullscreen === "function";
+  const fullscreenAvailable = isFullscreenApiSupported();
 
-  const [state, setState] = useState<ProctoringMediaState>({
+  const [state, setState] = useState<ProctoringMediaState>(() => ({
     cameraSupported: mediaDevicesAvailable,
     screenShareSupported: displayMediaAvailable,
     fullscreenSupported: fullscreenAvailable,
@@ -90,11 +98,12 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
     cameraActive: false,
     screenShareActive: false,
     displaySurface: "unknown",
-    fullscreenActive: typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false,
+    fullscreenActive: isDomFullscreenActive(),
+    windowMaximizedOnly: isWindowFullscreenWithoutDomApi(),
     lastError: null,
     cameraStream: null,
     screenStream: null,
-  });
+  }));
 
   const stopAllMediaTracks = useCallback(() => {
     stopStreamTracks(cameraStreamRef.current);
@@ -136,14 +145,41 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
   }, []);
 
   useEffect(() => {
-    const onFullscreenChange = () => {
-      const active = Boolean(document.fullscreenElement);
-      setState((prev) => ({ ...prev, fullscreenActive: active }));
+    if (typeof document === "undefined") return;
+
+    const unsubscribeFs = subscribeFullscreenChange(document, (active) => {
+      setState((prev) => ({
+        ...prev,
+        fullscreenActive: active,
+        windowMaximizedOnly: active ? false : isWindowFullscreenWithoutDomApi(),
+      }));
       callbacksRef.current.onFullscreenChanged?.(active);
+    });
+
+    const onResize = () => {
+      const active = isDomFullscreenActive();
+      const windowMaxOnly = isWindowFullscreenWithoutDomApi();
+      setState((prev) => {
+        if (prev.fullscreenActive === active && prev.windowMaximizedOnly === windowMaxOnly) {
+          return prev;
+        }
+        return {
+          ...prev,
+          fullscreenActive: active,
+          windowMaximizedOnly: windowMaxOnly,
+        };
+      });
     };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
+
+    if (typeof window !== "undefined") {
+      window.addEventListener("resize", onResize);
+    }
+
     return () => {
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
+      unsubscribeFs();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("resize", onResize);
+      }
     };
   }, []);
 
@@ -347,40 +383,27 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
   );
 
   const requestFullscreen = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
-    if (typeof document === "undefined") {
-      return { ok: false, error: "Document context unavailable." };
-    }
-    if (document.fullscreenElement) {
-      setState((prev) => ({ ...prev, fullscreenActive: true, lastError: null }));
+    const res = await requestDocumentFullscreen();
+    if (res.ok) {
+      setState((prev) => ({
+        ...prev,
+        fullscreenActive: true,
+        windowMaximizedOnly: false,
+        lastError: null,
+      }));
       return { ok: true };
     }
-    if (!document.documentElement?.requestFullscreen) {
-      const msg = "Fullscreen API is not supported in this browser.";
-      setState((prev) => ({ ...prev, lastError: msg }));
-      return { ok: false, error: msg };
-    }
-    try {
-      await document.documentElement.requestFullscreen();
-      setState((prev) => ({ ...prev, fullscreenActive: true, lastError: null }));
-      return { ok: true };
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : "Fullscreen request was blocked by the browser. Click the Fullscreen button directly.";
-      setState((prev) => ({ ...prev, fullscreenActive: false, lastError: msg }));
-      return { ok: false, error: msg };
-    }
+    setState((prev) => ({
+      ...prev,
+      fullscreenActive: false,
+      windowMaximizedOnly: isWindowFullscreenWithoutDomApi(),
+      lastError: res.error ?? null,
+    }));
+    return res;
   }, []);
 
   const exitFullscreenIfActive = useCallback(async () => {
-    if (typeof document !== "undefined" && document.fullscreenElement && document.exitFullscreen) {
-      try {
-        await document.exitFullscreen();
-      } catch {
-        // Best effort exit
-      }
-    }
+    await exitDocumentFullscreen();
   }, []);
 
   const syncTrackHealth = useCallback(() => {
@@ -388,14 +411,26 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
     const camOk = camTracks.some((t) => t.readyState === "live");
     const scrTracks = screenStreamRef.current?.getVideoTracks() ?? [];
     const scrOk = scrTracks.some((t) => t.readyState === "live");
-    const fsOk = typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false;
+    const fsOk = isDomFullscreenActive();
+    const windowMaxOnly = isWindowFullscreenWithoutDomApi();
 
-    setState((prev) => ({
-      ...prev,
-      cameraActive: camOk,
-      screenShareActive: scrOk,
-      fullscreenActive: fsOk,
-    }));
+    setState((prev) => {
+      if (
+        prev.cameraActive === camOk &&
+        prev.screenShareActive === scrOk &&
+        prev.fullscreenActive === fsOk &&
+        prev.windowMaximizedOnly === windowMaxOnly
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        cameraActive: camOk,
+        screenShareActive: scrOk,
+        fullscreenActive: fsOk,
+        windowMaximizedOnly: windowMaxOnly,
+      };
+    });
 
     return { cameraActive: camOk, screenShareActive: scrOk, fullscreenActive: fsOk };
   }, []);
@@ -479,6 +514,7 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
       const scrOk = Boolean(
         screenStreamRef.current?.getVideoTracks().some((t) => t.readyState === "live"),
       );
+      const fsOk = isDomFullscreenActive();
 
       setState((prev) => ({
         ...prev,
@@ -489,6 +525,8 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
         screenStatus: scrOk ? "GRANTED" : prev.screenStatus,
         screenStream: scrOk ? screenStreamRef.current : null,
         displaySurface: entry.displaySurface,
+        fullscreenActive: fsOk,
+        windowMaximizedOnly: isWindowFullscreenWithoutDomApi(),
       }));
     },
     [],

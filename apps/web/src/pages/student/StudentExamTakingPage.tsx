@@ -37,7 +37,12 @@ import {
   clearPendingProctoringStreams,
   consumePendingProctoringStreams,
 } from "@/lib/activeProctoringStreams";
-import { useExamLockdown, type LockdownViolationPayload } from "@/hooks/useExamLockdown";
+import { isDomFullscreenActive } from "@/lib/fullscreen";
+import {
+  createClientEventId,
+  useExamLockdown,
+  type LockdownViolationPayload,
+} from "@/hooks/useExamLockdown";
 import { useProctoringMedia } from "@/hooks/useProctoringMedia";
 import { useToast } from "@/context/toast-context";
 import {
@@ -74,6 +79,56 @@ function isQuestionAnswered(ans?: LocalAnswerState): boolean {
   return ans.selectedOptionIds.length > 0 || ans.textAnswer.trim().length > 0;
 }
 
+function formatObservedEventLabel(eventType?: string | null): string {
+  switch (eventType) {
+    case IntegrityEventType.FULLSCREEN_EXIT:
+      return "Fullscreen mode exited.";
+    case IntegrityEventType.TAB_SWITCH:
+      return "Browser tab switched or hidden.";
+    case IntegrityEventType.WINDOW_BLUR:
+      return "Examination window lost focus.";
+    case IntegrityEventType.CAMERA_INTERRUPTED:
+      return "Camera video stream interrupted.";
+    case IntegrityEventType.SCREEN_SHARE_INTERRUPTED:
+      return "Screen sharing stopped.";
+    case IntegrityEventType.COPY_ATTEMPT:
+      return "Restricted copy action attempted.";
+    case IntegrityEventType.PASTE_ATTEMPT:
+      return "Restricted paste action attempted.";
+    case IntegrityEventType.CUT_ATTEMPT:
+      return "Restricted cut action attempted.";
+    case IntegrityEventType.SELECT_ALL_ATTEMPT:
+      return "Restricted select-all shortcut attempted.";
+    case IntegrityEventType.RIGHT_CLICK_ATTEMPT:
+      return "Restricted context-menu (right-click) attempted.";
+    case IntegrityEventType.CLIPBOARD_EVENT:
+      return "Restricted clipboard interaction detected.";
+    case IntegrityEventType.EXTENSION_HEURISTIC:
+      return "Browser extension heuristic signal observed.";
+    case IntegrityEventType.HEARTBEAT_MISSED:
+      return "Monitoring connection heartbeat missed.";
+    case IntegrityEventType.PERMISSION_DENIED:
+      return "Required media permission denied or revoked.";
+    default:
+      return "Proctoring policy condition interrupted.";
+  }
+}
+
+function formatFinalizationReasonSummary(reason: string, threshold: number): string {
+  switch (reason) {
+    case "VIOLATION_THRESHOLD":
+      return `Automatically submitted by the server after reaching the configured integrity threshold (${threshold} of ${threshold} strikes).`;
+    case "TIMER_EXPIRED":
+      return "Automatically submitted when the server examination timer expired.";
+    case "ADMIN_FORCE":
+      return "Terminated and locked by an institutional administrator.";
+    case "EXAM_CANCELLED":
+      return "Locked when the examination was cancelled by an administrator.";
+    default:
+      return "Submitted manually by candidate and locked immutably.";
+  }
+}
+
 export function StudentExamTakingPage() {
   const { examId, attemptId } = useParams<{ examId: string; attemptId: string }>();
   const { pushToast } = useToast();
@@ -94,8 +149,14 @@ export function StudentExamTakingPage() {
 
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  // Authoritative server-backed strike & telemetry state (never incremented optimistically)
   const [violationCount, setViolationCount] = useState(0);
   const [strikeThreshold, setStrikeThreshold] = useState(2);
+  const [latestConfirmedEventType, setLatestConfirmedEventType] = useState<string | null>(null);
+  const [telemetrySyncing, setTelemetrySyncing] = useState(false);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
+
   const [warningModal, setWarningModal] = useState<{
     strike: number;
     threshold: number;
@@ -116,6 +177,11 @@ export function StudentExamTakingPage() {
   const expiryPollTriggeredRef = useRef<boolean>(false);
   const adoptedAttemptIdRef = useRef<string | null>(null);
   const webcamThumbRef = useRef<HTMLVideoElement | null>(null);
+  const intentionalTeardownRef = useRef<boolean>(false);
+  const fullscreenArmedRef = useRef<boolean>(false);
+  const activeFullscreenLossIncidentOpenRef = useRef<boolean>(false);
+  const pendingViolationsRef = useRef<LockdownViolationPayload[]>([]);
+  const flushingViolationsRef = useRef<boolean>(false);
 
   answersRef.current = answers;
   attemptRef.current = attempt;
@@ -124,6 +190,17 @@ export function StudentExamTakingPage() {
     setAttempt(dto);
     setViolationCount(dto.violationCount);
     setStrikeThreshold(dto.strikeThreshold);
+    const mostRecentCounted = dto.recentIntegrityEvents?.find((ev) => ev.countedAsStrike);
+    if (mostRecentCounted) {
+      setLatestConfirmedEventType(mostRecentCounted.eventType);
+    } else if (dto.pauseReason) {
+      setLatestConfirmedEventType(dto.pauseReason);
+    }
+    if (dto.status === "IN_PROGRESS" && dto.fullscreenActive && isDomFullscreenActive()) {
+      fullscreenArmedRef.current = true;
+      activeFullscreenLossIncidentOpenRef.current = false;
+    }
+
     serverOffsetMsRef.current = Date.parse(dto.serverNow) - Date.now();
     const initialRemaining = Math.max(
       0,
@@ -181,9 +258,124 @@ export function StudentExamTakingPage() {
     void loadAttempt();
   }, [loadAttempt]);
 
-  // Browser online/offline status listener
+  const sendIntegrityEventPayload = useCallback(
+    async (payload: LockdownViolationPayload): Promise<boolean> => {
+      if (!examId || !attemptId) return true;
+      const cur = attemptRef.current;
+      if (!cur || cur.isLocked || cur.allowUnproctoredDev || intentionalTeardownRef.current) {
+        return true;
+      }
+
+      setTelemetrySyncing(true);
+      try {
+        const res = await apiRequest<RecordIntegrityEventResultDto>(
+          `/student/exams/${examId}/attempts/${attemptId}/integrity-events`,
+          {
+            method: "POST",
+            body: JSON.stringify(payload),
+          },
+        );
+        setTelemetryError(null);
+        setViolationCount(res.violationCount);
+        setStrikeThreshold(res.strikeThreshold);
+        if (res.event.countedAsStrike || res.paused) {
+          setLatestConfirmedEventType(res.event.eventType);
+        }
+
+        // Immediately reflect server attempt status so recovery overlay & strike banner sync atomically
+        setAttempt((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: res.attemptStatus,
+                violationCount: res.violationCount,
+                warningCount: res.warningCount,
+                strikeThreshold: res.strikeThreshold,
+                pauseReason: res.pauseReason,
+                isLocked: res.autoSubmitted ? true : prev.isLocked,
+                receipt: res.receipt ?? prev.receipt,
+              }
+            : prev,
+        );
+
+        if (res.warningIssued) {
+          setWarningModal({
+            strike: res.violationCount,
+            threshold: res.strikeThreshold,
+            remaining: res.remainingStrikes,
+            eventType: res.event.eventType,
+            message: res.event.description,
+          });
+        }
+
+        if (res.paused || res.autoSubmitted) {
+          await loadAttempt();
+        }
+        return true;
+      } catch (err) {
+        if (
+          err instanceof ApiClientError &&
+          (err.code === "ATTEMPT_LOCKED" || err.code === "ATTEMPT_EXPIRED")
+        ) {
+          setTelemetryError(null);
+          await loadAttempt();
+          return true;
+        }
+        const errMsg =
+          err instanceof ApiClientError
+            ? `Integrity monitoring sync failed (${err.code}): ${err.message}`
+            : "Integrity monitoring connection failed. Retrying server verification...";
+        setTelemetryError(errMsg);
+        return false;
+      } finally {
+        setTelemetrySyncing(false);
+      }
+    },
+    [examId, attemptId, loadAttempt],
+  );
+
+  const flushQueuedViolations = useCallback(async () => {
+    if (flushingViolationsRef.current) return;
+    if (pendingViolationsRef.current.length === 0) return;
+
+    flushingViolationsRef.current = true;
+    try {
+      while (pendingViolationsRef.current.length > 0) {
+        const nextItem = pendingViolationsRef.current[0]!;
+        const ok = await sendIntegrityEventPayload(nextItem);
+        if (!ok) {
+          break;
+        }
+        pendingViolationsRef.current.shift();
+      }
+    } finally {
+      flushingViolationsRef.current = false;
+    }
+  }, [sendIntegrityEventPayload]);
+
+  const reportIntegrityEvent = useCallback(
+    async (payload: LockdownViolationPayload) => {
+      if (intentionalTeardownRef.current) return;
+      const cur = attemptRef.current;
+      if (!cur || cur.isLocked || cur.allowUnproctoredDev) return;
+
+      if (payload.eventType === IntegrityEventType.FULLSCREEN_EXIT) {
+        activeFullscreenLossIncidentOpenRef.current = true;
+      }
+
+      pendingViolationsRef.current.push(payload);
+      await flushQueuedViolations();
+    },
+    [flushQueuedViolations],
+  );
+
+  // Browser online/offline status listener + automatic retry & state reconciliation on reconnect
   useEffect(() => {
-    const onOnline = () => setIsOnline(true);
+    const onOnline = () => {
+      setIsOnline(true);
+      void flushQueuedViolations();
+      void loadAttempt();
+    };
     const onOffline = () => setIsOnline(false);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -191,7 +383,7 @@ export function StudentExamTakingPage() {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
     };
-  }, []);
+  }, [flushQueuedViolations, loadAttempt]);
 
   // Server-synchronized countdown timer
   useEffect(() => {
@@ -216,47 +408,6 @@ export function StudentExamTakingPage() {
     return () => window.clearInterval(timer);
   }, [attempt, loadAttempt]);
 
-  // Real-time notification when background worker expires, strikes pause/finalize, or admin terminates attempt
-  const reportIntegrityEvent = useCallback(
-    async (payload: LockdownViolationPayload) => {
-      if (!examId || !attemptId) return;
-      const cur = attemptRef.current;
-      if (!cur || cur.isLocked || cur.allowUnproctoredDev) return;
-
-      try {
-        const res = await apiRequest<RecordIntegrityEventResultDto>(
-          `/student/exams/${examId}/attempts/${attemptId}/integrity-events`,
-          {
-            method: "POST",
-            body: JSON.stringify(payload),
-          },
-        );
-        setViolationCount(res.violationCount);
-        setStrikeThreshold(res.strikeThreshold);
-        if (res.warningIssued) {
-          setWarningModal({
-            strike: res.violationCount,
-            threshold: res.strikeThreshold,
-            remaining: res.remainingStrikes,
-            eventType: res.event.eventType,
-            message: res.event.description,
-          });
-        }
-        if (res.paused || res.autoSubmitted) {
-          await loadAttempt();
-        }
-      } catch (err) {
-        if (
-          err instanceof ApiClientError &&
-          (err.code === "ATTEMPT_LOCKED" || err.code === "ATTEMPT_EXPIRED")
-        ) {
-          await loadAttempt();
-        }
-      }
-    },
-    [examId, attemptId, loadAttempt],
-  );
-
   const isProctoredActive = Boolean(
     attempt && !attempt.isLocked && !attempt.allowUnproctoredDev,
   );
@@ -264,29 +415,38 @@ export function StudentExamTakingPage() {
   const media = useProctoringMedia({
     enabled: isProctoredActive,
     onCameraInterrupted: (reason) => {
+      if (intentionalTeardownRef.current) return;
       void reportIntegrityEvent({
-        clientEventId: crypto.randomUUID(),
+        clientEventId: createClientEventId(),
         eventType: IntegrityEventType.CAMERA_INTERRUPTED,
         description: reason,
         confidence: IntegrityEventConfidence.OBSERVED,
       });
     },
     onScreenShareInterrupted: (reason) => {
+      if (intentionalTeardownRef.current) return;
       void reportIntegrityEvent({
-        clientEventId: crypto.randomUUID(),
+        clientEventId: createClientEventId(),
         eventType: IntegrityEventType.SCREEN_SHARE_INTERRUPTED,
         description: reason,
         confidence: IntegrityEventConfidence.OBSERVED,
       });
     },
     onPermissionDenied: (kind, reason) => {
+      if (intentionalTeardownRef.current) return;
+      if (attemptRef.current?.status === "PAUSED") return;
       void reportIntegrityEvent({
-        clientEventId: crypto.randomUUID(),
+        clientEventId: createClientEventId(),
         eventType: IntegrityEventType.PERMISSION_DENIED,
         description: reason,
         confidence: IntegrityEventConfidence.CLIENT_REPORTED,
         metadata: { mediaKind: kind },
       });
+    },
+    onFullscreenChanged: (active) => {
+      if (active) {
+        fullscreenArmedRef.current = true;
+      }
     },
   });
 
@@ -302,6 +462,37 @@ export function StudentExamTakingPage() {
       adoptStreams(pending);
     }
   }, [attempt, adoptStreams]);
+
+  // Track when fullscreen is active during an IN_PROGRESS attempt and catch silent OS/Safari fullscreen drops
+  useEffect(() => {
+    if (!attempt || attempt.isLocked || attempt.allowUnproctoredDev || intentionalTeardownRef.current) {
+      return;
+    }
+    if (media.state.fullscreenActive) {
+      fullscreenArmedRef.current = true;
+      if (attempt.status === "IN_PROGRESS") {
+        activeFullscreenLossIncidentOpenRef.current = false;
+      }
+      return;
+    }
+
+    // Fallback: if fullscreen was previously confirmed active for this IN_PROGRESS attempt and
+    // dropped without dispatching a DOM event, emit FULLSCREEN_EXIT once for this outage.
+    if (
+      attempt.status === "IN_PROGRESS" &&
+      attempt.policy.detectFullscreenExit &&
+      fullscreenArmedRef.current &&
+      !activeFullscreenLossIncidentOpenRef.current
+    ) {
+      activeFullscreenLossIncidentOpenRef.current = true;
+      void reportIntegrityEvent({
+        clientEventId: createClientEventId(),
+        eventType: IntegrityEventType.FULLSCREEN_EXIT,
+        description: "Fullscreen mode exited.",
+        confidence: IntegrityEventConfidence.OBSERVED,
+      });
+    }
+  }, [attempt, media.state.fullscreenActive, reportIntegrityEvent]);
 
   // Attach live muted webcam preview locally (zero server video upload)
   useEffect(() => {
@@ -324,6 +515,7 @@ export function StudentExamTakingPage() {
   // Ensure tracks and fullscreen release immediately when attempt finishes or becomes locked
   useEffect(() => {
     if (attempt?.isLocked) {
+      intentionalTeardownRef.current = true;
       stopAllMediaTracks();
       clearPendingProctoringStreams();
       void exitFullscreenIfActive();
@@ -341,9 +533,11 @@ export function StudentExamTakingPage() {
     isProctoredActive && attempt && (attempt.status === "PAUSED" || missingRequiredMedia),
   );
 
+  // IMPORTANT: pass only server-authoritative PAUSED state (never client missingRequiredMedia)
+  // so useExamLockdown never detaches or suppresses active violation listeners before reporting!
   useExamLockdown({
-    enabled: Boolean(isProctoredActive && attempt?.status === "IN_PROGRESS"),
-    paused: Boolean(attempt?.status === "PAUSED" || recoveryOverlayOpen),
+    enabled: isProctoredActive,
+    paused: Boolean(attempt?.status === "PAUSED"),
     policy: attempt?.policy ?? null,
     onViolation: (payload) => {
       void reportIntegrityEvent(payload);
@@ -360,13 +554,14 @@ export function StudentExamTakingPage() {
     return () => window.clearTimeout(timer);
   }, [lockdownNotice]);
 
-  // Periodic monotonic server heartbeat (reconciles clock, strike count, media telemetry)
+  // Periodic monotonic server heartbeat (reconciles clock, strike count, media telemetry, & retries queued violations)
   useEffect(() => {
     if (!examId || !attempt || attempt.isLocked || attempt.allowUnproctoredDev) return;
     if (attempt.status !== "IN_PROGRESS" && attempt.status !== "PAUSED") return;
 
     const intervalMs = Math.max(5000, (attempt.policy.heartbeatIntervalSeconds ?? 20) * 1000);
     const sendHeartbeat = async () => {
+      await flushQueuedViolations();
       const nextSeq = ++hbSeqRef.current;
       const health = syncTrackHealth();
       try {
@@ -387,6 +582,9 @@ export function StudentExamTakingPage() {
         serverOffsetMsRef.current = Date.parse(hb.serverNow) - Date.now();
         setViolationCount(hb.violationCount);
         setStrikeThreshold(hb.strikeThreshold);
+        if (hb.pauseReason) {
+          setLatestConfirmedEventType(hb.pauseReason);
+        }
         if (hb.status !== attemptRef.current?.status) {
           await loadAttempt();
         }
@@ -402,7 +600,7 @@ export function StudentExamTakingPage() {
 
     const timer = window.setInterval(() => void sendHeartbeat(), intervalMs);
     return () => window.clearInterval(timer);
-  }, [examId, attempt, syncTrackHealth, loadAttempt]);
+  }, [examId, attempt, syncTrackHealth, loadAttempt, flushQueuedViolations]);
 
   useEffect(() => {
     if (!attemptId) return;
@@ -411,7 +609,35 @@ export function StudentExamTakingPage() {
       transports: ["websocket", "polling"],
     });
 
+    socket.on("connect", () => {
+      socket.emit("proctoring:join-attempt", { attemptId });
+      // Reconcile latest server-confirmed strike & status after any transient socket reconnect
+      void loadAttempt();
+    });
+
     socket.emit("proctoring:join-attempt", { attemptId });
+
+    socket.on(
+      "proctoring:event",
+      (payload: {
+        attemptId?: string;
+        violationCount?: number;
+        strikeThreshold?: number;
+        attemptStatus?: StudentExamAttemptDto["status"];
+        event?: { eventType?: string; countedAsStrike?: boolean };
+      }) => {
+        if (payload?.attemptId !== attemptId) return;
+        if (typeof payload.violationCount === "number") {
+          setViolationCount(payload.violationCount);
+        }
+        if (typeof payload.strikeThreshold === "number") {
+          setStrikeThreshold(payload.strikeThreshold);
+        }
+        if (payload.event?.countedAsStrike && payload.event.eventType) {
+          setLatestConfirmedEventType(payload.event.eventType);
+        }
+      },
+    );
 
     socket.on(
       "proctoring:warning",
@@ -426,6 +652,7 @@ export function StudentExamTakingPage() {
         if (payload?.attemptId !== attemptId) return;
         if (typeof payload.violationCount === "number") setViolationCount(payload.violationCount);
         if (typeof payload.strikeThreshold === "number") setStrikeThreshold(payload.strikeThreshold);
+        if (payload.eventType) setLatestConfirmedEventType(payload.eventType);
         setWarningModal({
           strike: payload.violationCount ?? 1,
           threshold: payload.strikeThreshold ?? 2,
@@ -436,14 +663,16 @@ export function StudentExamTakingPage() {
       },
     );
 
-    socket.on("proctoring:attempt-paused", (payload: { attemptId?: string }) => {
+    socket.on("proctoring:attempt-paused", (payload: { attemptId?: string; pauseReason?: string }) => {
       if (payload?.attemptId === attemptId) {
+        if (payload.pauseReason) setLatestConfirmedEventType(payload.pauseReason);
         void loadAttempt();
       }
     });
 
     socket.on("exam:attempt-finalized", (payload: { attemptId?: string }) => {
       if (payload?.attemptId === attemptId) {
+        intentionalTeardownRef.current = true;
         stopAllMediaTracks();
         void loadAttempt();
       }
@@ -576,7 +805,10 @@ export function StudentExamTakingPage() {
     }
   }, [persistAnswer]);
 
+  const interactionBlocked = Boolean(recoveryOverlayOpen || attempt?.status === "PAUSED");
+
   const handleSelectSingleOption = (questionId: string, optionId: string) => {
+    if (interactionBlocked) return;
     const current = answers[questionId] ?? {
       selectedOptionIds: [],
       textAnswer: "",
@@ -594,6 +826,7 @@ export function StudentExamTakingPage() {
   };
 
   const handleToggleMultiOption = (questionId: string, optionId: string) => {
+    if (interactionBlocked) return;
     const current = answers[questionId] ?? {
       selectedOptionIds: [],
       textAnswer: "",
@@ -615,6 +848,7 @@ export function StudentExamTakingPage() {
   };
 
   const handleTextAnswerChange = (questionId: string, textAnswer: string) => {
+    if (interactionBlocked) return;
     const current = answers[questionId] ?? {
       selectedOptionIds: [],
       textAnswer: "",
@@ -632,6 +866,7 @@ export function StudentExamTakingPage() {
   };
 
   const handleToggleMarkForReview = (questionId: string) => {
+    if (interactionBlocked) return;
     const current = answers[questionId] ?? {
       selectedOptionIds: [],
       textAnswer: "",
@@ -649,6 +884,7 @@ export function StudentExamTakingPage() {
   };
 
   const handleClearResponse = (questionId: string) => {
+    if (interactionBlocked) return;
     const current = answers[questionId] ?? {
       selectedOptionIds: [],
       textAnswer: "",
@@ -667,6 +903,7 @@ export function StudentExamTakingPage() {
   };
 
   const handleOpenSubmitConfirmation = async () => {
+    if (interactionBlocked) return;
     await flushPendingSaves();
     setSubmitDialogOpen(true);
   };
@@ -674,6 +911,7 @@ export function StudentExamTakingPage() {
   const handleConfirmSubmit = async () => {
     if (!examId || !attemptId) return;
     setSubmitting(true);
+    intentionalTeardownRef.current = true;
     try {
       await flushPendingSaves();
       const res = await apiRequest<{
@@ -693,6 +931,7 @@ export function StudentExamTakingPage() {
       });
       await loadAttempt();
     } catch (err) {
+      intentionalTeardownRef.current = false;
       pushToast({
         title: "Submission failed",
         description: err instanceof ApiClientError ? err.message : "Could not finalize attempt.",
@@ -706,8 +945,12 @@ export function StudentExamTakingPage() {
     if (!examId || !attemptId || !attempt) return;
     setResuming(true);
     try {
+      await flushQueuedViolations();
       const health = media.syncTrackHealth();
-      if (attempt.status === "PAUSED") {
+
+      // Re-fetch latest server attempt status if pause transition finished asynchronously
+      const latestStatus = attemptRef.current?.status ?? attempt.status;
+      if (latestStatus === "PAUSED") {
         const res = await apiRequest<ResumeAttemptResultDto>(
           `/student/exams/${examId}/attempts/${attemptId}/resume`,
           {
@@ -720,12 +963,14 @@ export function StudentExamTakingPage() {
             }),
           },
         );
+        activeFullscreenLossIncidentOpenRef.current = false;
+        fullscreenArmedRef.current = Boolean(health.fullscreenActive);
         hydrateFromAttempt(res.attempt);
         setWarningModal(null);
         pushToast({ title: "Proctoring resumed", description: "You may continue your examination." });
       } else {
         const nextSeq = ++hbSeqRef.current;
-        await apiRequest<ExamHeartbeatResultDto>(
+        const hb = await apiRequest<ExamHeartbeatResultDto>(
           `/student/exams/${examId}/attempts/${attemptId}/heartbeat`,
           {
             method: "POST",
@@ -739,9 +984,21 @@ export function StudentExamTakingPage() {
             }),
           },
         );
+        setViolationCount(hb.violationCount);
+        setStrikeThreshold(hb.strikeThreshold);
+        activeFullscreenLossIncidentOpenRef.current = false;
+        setWarningModal(null);
+        await loadAttempt();
         pushToast({ title: "Media streams verified" });
       }
     } catch (err) {
+      if (
+        err instanceof ApiClientError &&
+        (err.code === "ATTEMPT_LOCKED" || err.code === "ATTEMPT_EXPIRED")
+      ) {
+        await loadAttempt();
+        return;
+      }
       pushToast({
         title: "Cannot resume examination",
         description:
@@ -802,6 +1059,8 @@ export function StudentExamTakingPage() {
   // Terminal / Immutable Receipt View
   if (attempt.isLocked || attempt.receipt) {
     const receipt = attempt.receipt;
+    const isAutoSubmittedViolation = receipt?.reason === "VIOLATION_THRESHOLD";
+
     return (
       <div className="mx-auto max-w-3xl space-y-6 py-8">
         <Card>
@@ -811,12 +1070,21 @@ export function StudentExamTakingPage() {
               <Badge variant={getAttemptStatusBadgeVariant(attempt.status)}>
                 {attempt.status}
               </Badge>
+              {!attempt.allowUnproctoredDev && (
+                <Badge variant={violationCount >= strikeThreshold ? "destructive" : "outline"}>
+                  Final Strikes: {violationCount} / {strikeThreshold}
+                </Badge>
+              )}
               {attempt.allowUnproctoredDev && (
                 <Badge variant="warning">Development Unproctored Mode</Badge>
               )}
             </div>
             <CardTitle className="flex items-center gap-2 text-2xl">
-              <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+              {isAutoSubmittedViolation ? (
+                <ShieldAlert className="h-6 w-6 text-destructive" />
+              ) : (
+                <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+              )}
               Examination Finalized
             </CardTitle>
             <CardDescription>
@@ -824,6 +1092,18 @@ export function StudentExamTakingPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
+            {receipt && (
+              <div
+                className={`rounded-md border p-3 text-sm ${
+                  isAutoSubmittedViolation
+                    ? "border-destructive/40 bg-destructive/10 text-destructive"
+                    : "border-emerald-500/30 bg-emerald-500/5 text-foreground"
+                }`}
+              >
+                {formatFinalizationReasonSummary(receipt.reason, strikeThreshold)}
+              </div>
+            )}
+
             {receipt ? (
               <div className="grid gap-3 rounded-lg border bg-muted/30 p-4 text-sm sm:grid-cols-2">
                 <div>
@@ -860,12 +1140,19 @@ export function StudentExamTakingPage() {
             )}
 
             <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-              Answers and submission snapshots are locked immutably on the server. Detailed scores and answer feedback are held until institutional results publication (Phase 6).
+              Answers and submission snapshots are locked immutably on the server. Detailed scores and answer feedback are held until institutional results publication.
             </div>
 
-            <Button asChild>
-              <Link to="/student/exams">Return to Examinations</Link>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link to="/student/exams">Return to Examinations</Link>
+              </Button>
+              {examId && (
+                <Button asChild variant="outline">
+                  <Link to={`/student/exams/${examId}/history`}>View All Attempts &amp; Receipts</Link>
+                </Button>
+              )}
+            </div>
           </CardContent>
         </Card>
       </div>
@@ -874,6 +1161,24 @@ export function StudentExamTakingPage() {
 
   const currentQuestion = attempt.questions[currentIndex];
   const currentAnswer = currentQuestion ? answers[currentQuestion.id] : undefined;
+  const remainingStrikes = Math.max(0, strikeThreshold - violationCount);
+  const recoveryRequirementsList: string[] = [];
+  if (attempt.policy.requireWebcam && !media.state.cameraActive) {
+    recoveryRequirementsList.push("camera stream");
+  }
+  if (attempt.policy.requireScreenShare && !media.state.screenShareActive) {
+    recoveryRequirementsList.push("screen sharing");
+  }
+  if (attempt.policy.requireFullscreen && !media.state.fullscreenActive) {
+    recoveryRequirementsList.push("fullscreen");
+  }
+  const recoveryInstructionLabel =
+    recoveryRequirementsList.length > 0
+      ? `Restore ${recoveryRequirementsList.join(", ")} to continue.`
+      : "Click Resume Examination below to continue.";
+
+  const observedRecoveryEvent =
+    attempt.pauseReason ?? warningModal?.eventType ?? latestConfirmedEventType;
 
   return (
     <div className="space-y-4">
@@ -884,6 +1189,9 @@ export function StudentExamTakingPage() {
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="outline">{attempt.courseCode}</Badge>
               <Badge variant="outline">Attempt #{attempt.attemptNumber}</Badge>
+              {attempt.status === "PAUSED" && (
+                <Badge variant="warning">PAUSED · RECOVERY REQUIRED</Badge>
+              )}
               {attempt.allowUnproctoredDev && (
                 <Badge variant="warning">Development-Only Unproctored Mode</Badge>
               )}
@@ -938,22 +1246,46 @@ export function StudentExamTakingPage() {
               <span>{formatCountdown(remainingSeconds)}</span>
             </div>
 
-            <Button onClick={() => void handleOpenSubmitConfirmation()}>
+            <Button
+              disabled={interactionBlocked}
+              onClick={() => void handleOpenSubmitConfirmation()}
+            >
               <Send className="h-4 w-4" />
               Submit Exam
             </Button>
           </div>
         </div>
 
-        {/* Phase 5 Proctoring Status & Telemetry Bar */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-2 rounded border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
-          <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+        {/* Proctoring Status & Authoritative Telemetry Bar */}
+        <div
+          className={`mt-2.5 flex flex-wrap items-center gap-2 rounded border px-3 py-1.5 text-xs ${
+            violationCount > 0 || telemetryError
+              ? "border-destructive/40 bg-destructive/5 text-foreground"
+              : "bg-muted/40 text-muted-foreground"
+          }`}
+        >
+          <ShieldAlert
+            className={`h-3.5 w-3.5 shrink-0 ${
+              violationCount > 0 || telemetryError ? "text-destructive" : "text-amber-600"
+            }`}
+          />
           <span>{attempt.preflight.bannerLabel}</span>
 
           {!attempt.allowUnproctoredDev && (
             <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Badge variant={violationCount > 0 ? "destructive" : "outline"}>
-                Strikes: {violationCount} / {strikeThreshold}
+              <Badge
+                variant={
+                  telemetryError
+                    ? "warning"
+                    : violationCount > 0
+                      ? "destructive"
+                      : "outline"
+                }
+                aria-live="polite"
+              >
+                {telemetryError
+                  ? `Strikes: ${violationCount} / ${strikeThreshold} (Sync Pending)`
+                  : `Strikes: ${violationCount} / ${strikeThreshold}`}
               </Badge>
               {attempt.policy.requireWebcam && (
                 <Badge variant={media.state.cameraActive ? "success" : "destructive"}>
@@ -968,9 +1300,9 @@ export function StudentExamTakingPage() {
                 </Badge>
               )}
               {attempt.policy.requireFullscreen && (
-                <Badge variant={media.state.fullscreenActive ? "success" : "warning"}>
+                <Badge variant={media.state.fullscreenActive ? "success" : "destructive"}>
                   <Maximize2 className="mr-1 h-3 w-3" />
-                  {media.state.fullscreenActive ? "Fullscreen" : "Exit Fullscreen"}
+                  {media.state.fullscreenActive ? "Fullscreen Active" : "Fullscreen Exited"}
                 </Badge>
               )}
             </div>
@@ -978,6 +1310,24 @@ export function StudentExamTakingPage() {
 
           {autosaveError && <span className="text-destructive">{autosaveError}</span>}
         </div>
+
+        {telemetryError && (
+          <div
+            role="alert"
+            className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <span>{telemetryError}</span>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={telemetrySyncing}
+              onClick={() => void flushQueuedViolations()}
+            >
+              <RefreshCw className="h-3 w-3" />
+              Retry Telemetry Sync
+            </Button>
+          </div>
+        )}
 
         {lockdownNotice && (
           <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
@@ -1008,60 +1358,61 @@ export function StudentExamTakingPage() {
 
           <Card>
             <CardHeader className="pb-3">
-            <CardTitle className="text-base">Question Palette</CardTitle>
-            <CardDescription className="text-xs">
-              {summary.answered} answered · {summary.unanswered} remaining · {summary.marked} marked
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-5 gap-2">
-              {attempt.questions.map((q, idx) => {
-                const state = answers[q.id];
-                const answered = isQuestionAnswered(state);
-                const marked = Boolean(state?.markedForReview);
-                const isCurrent = idx === currentIndex;
+              <CardTitle className="text-base">Question Palette</CardTitle>
+              <CardDescription className="text-xs">
+                {summary.answered} answered · {summary.unanswered} remaining · {summary.marked} marked
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="grid grid-cols-5 gap-2">
+                {attempt.questions.map((q, idx) => {
+                  const state = answers[q.id];
+                  const answered = isQuestionAnswered(state);
+                  const marked = Boolean(state?.markedForReview);
+                  const isCurrent = idx === currentIndex;
 
-                return (
-                  <button
-                    key={q.id}
-                    type="button"
-                    aria-label={`Jump to question ${idx + 1}`}
-                    onClick={() => setCurrentIndex(idx)}
-                    className={`relative flex h-10 items-center justify-center rounded-md border text-sm font-medium transition-colors ${
-                      isCurrent
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : marked
-                          ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
-                          : answered
-                            ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
-                            : "border-border bg-background hover:bg-muted"
-                    }`}
-                  >
-                    {idx + 1}
-                    {q.isRequired && (
-                      <span className="absolute right-1 top-0.5 text-[10px] font-bold">*</span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      disabled={interactionBlocked}
+                      aria-label={`Jump to question ${idx + 1}`}
+                      onClick={() => setCurrentIndex(idx)}
+                      className={`relative flex h-10 items-center justify-center rounded-md border text-sm font-medium transition-colors disabled:opacity-50 ${
+                        isCurrent
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : marked
+                            ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                            : answered
+                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                              : "border-border bg-background hover:bg-muted"
+                      }`}
+                    >
+                      {idx + 1}
+                      {q.isRequired && (
+                        <span className="absolute right-1 top-0.5 text-[10px] font-bold">*</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
 
-            <div className="space-y-1 text-xs text-muted-foreground border-t pt-3">
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/15" />
-                Answered
+              <div className="space-y-1 text-xs text-muted-foreground border-t pt-3">
+                <div className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/15" />
+                  Answered
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded border border-amber-500/60 bg-amber-500/15" />
+                  Marked for Review
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="h-3 w-3 rounded border border-border bg-background" />
+                  Unanswered (* Required)
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded border border-amber-500/60 bg-amber-500/15" />
-                Marked for Review
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="h-3 w-3 rounded border border-border bg-background" />
-                Unanswered (* Required)
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
         </div>
 
         {/* Active Question Canvas */}
@@ -1087,6 +1438,7 @@ export function StudentExamTakingPage() {
                   <Button
                     type="button"
                     size="sm"
+                    disabled={interactionBlocked}
                     variant={currentAnswer?.markedForReview ? "default" : "outline"}
                     onClick={() => handleToggleMarkForReview(currentQuestion.id)}
                   >
@@ -1125,6 +1477,7 @@ export function StudentExamTakingPage() {
                             type={isMulti ? "checkbox" : "radio"}
                             name={`question-${currentQuestion.id}`}
                             className="mt-1"
+                            disabled={interactionBlocked}
                             checked={selected}
                             onChange={() =>
                               isMulti
@@ -1143,7 +1496,8 @@ export function StudentExamTakingPage() {
                     <textarea
                       aria-label={`Answer for question ${currentIndex + 1}`}
                       rows={currentQuestion.type === QuestionType.SUBJECTIVE_LONG ? 10 : 4}
-                      className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm leading-relaxed"
+                      disabled={interactionBlocked}
+                      className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm leading-relaxed disabled:opacity-60"
                       placeholder="Write your response here. Your answer autosaves directly to the server..."
                       value={currentAnswer?.textAnswer ?? ""}
                       onChange={(e) =>
@@ -1166,7 +1520,7 @@ export function StudentExamTakingPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={!isQuestionAnswered(currentAnswer)}
+                    disabled={!isQuestionAnswered(currentAnswer) || interactionBlocked}
                     onClick={() => handleClearResponse(currentQuestion.id)}
                   >
                     <Eraser className="h-3.5 w-3.5" />
@@ -1177,7 +1531,7 @@ export function StudentExamTakingPage() {
                     <Button
                       type="button"
                       variant="outline"
-                      disabled={currentIndex === 0}
+                      disabled={currentIndex === 0 || interactionBlocked}
                       onClick={() => setCurrentIndex((i) => Math.max(0, i - 1))}
                     >
                       <ChevronLeft className="h-4 w-4" />
@@ -1186,6 +1540,7 @@ export function StudentExamTakingPage() {
                     {currentIndex < attempt.questions.length - 1 ? (
                       <Button
                         type="button"
+                        disabled={interactionBlocked}
                         onClick={() =>
                           setCurrentIndex((i) => Math.min(attempt.questions.length - 1, i + 1))
                         }
@@ -1196,6 +1551,7 @@ export function StudentExamTakingPage() {
                     ) : (
                       <Button
                         type="button"
+                        disabled={interactionBlocked}
                         onClick={() => void handleOpenSubmitConfirmation()}
                       >
                         <Send className="h-4 w-4" />
@@ -1265,25 +1621,47 @@ export function StudentExamTakingPage() {
         </DialogContent>
       </Dialog>
 
-      {/* First-Strike / Integrity Warning Modal (deferred whenever PAUSED recovery overlay is active so dialogs never stack) */}
+      {/* Non-Pausing Integrity Warning Modal (e.g., right-click, clipboard, or focus loss when fullscreen remained active) */}
       <Dialog
         open={warningModal !== null && !recoveryOverlayOpen}
         onOpenChange={(open) => !open && setWarningModal(null)}
       >
         <DialogContent>
           <DialogHeader>
+            <p className="text-xs font-bold uppercase tracking-wider text-destructive">
+              INTEGRITY WARNING — STRIKE {warningModal?.strike} OF {warningModal?.threshold}
+            </p>
             <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
               <AlertTriangle className="h-5 w-5" />
               Proctoring Integrity Warning (Strike {warningModal?.strike} of {warningModal?.threshold})
             </DialogTitle>
             <DialogDescription>
-              {warningModal?.message}
+              Observed event: {formatObservedEventLabel(warningModal?.eventType)}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 text-sm">
+            <p className="text-xs text-foreground">
+              Your examination has recorded{" "}
+              {warningModal?.strike === 1
+                ? "one integrity violation."
+                : `${warningModal?.strike ?? 1} integrity violations.`}
+            </p>
+            <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-xs">
+              <span>Remaining examination time</span>
+              <strong className="font-mono">{formatCountdown(remainingSeconds)}</strong>
+            </div>
             <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-              Remaining strikes before server-authoritative auto-submission:{" "}
-              <strong>{warningModal?.remaining ?? 0}</strong>. One additional counted violation will immediately lock and submit your examination.
+              {warningModal?.remaining === 1 ? (
+                <span>
+                  Another qualifying violation will automatically submit your examination (
+                  <strong>1</strong> strike remaining before server-authoritative auto-submission).
+                </span>
+              ) : (
+                <span>
+                  Remaining strikes before server-authoritative auto-submission:{" "}
+                  <strong>{warningModal?.remaining ?? 0}</strong>.
+                </span>
+              )}
             </div>
             <div className="flex justify-end">
               <Button type="button" onClick={() => setWarningModal(null)}>
@@ -1294,29 +1672,80 @@ export function StudentExamTakingPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Media / Fullscreen Recovery & Paused Overlay */}
+      {/* Non-Bypassable Media / Fullscreen Recovery & Server-Confirmed Strike Warning Overlay */}
       <Dialog open={recoveryOverlayOpen} onOpenChange={() => {}}>
-        <DialogContent>
-          <DialogHeader>
+        <DialogContent
+          hideCloseButton
+          onEscapeKeyDown={(e) => e.preventDefault()}
+          onPointerDownOutside={(e) => e.preventDefault()}
+          onInteractOutside={(e) => e.preventDefault()}
+        >
+          <DialogHeader className="space-y-1.5">
+            {violationCount > 0 && (
+              <p
+                role="status"
+                className="text-xs font-bold uppercase tracking-wider text-destructive"
+              >
+                INTEGRITY WARNING — STRIKE {violationCount} OF {strikeThreshold}
+              </p>
+            )}
             <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
-              <PauseCircle className="h-5 w-5" />
+              <PauseCircle className="h-5 w-5 shrink-0" />
               {attempt.status === "PAUSED"
-                ? "Examination Attempt Paused — Media Recovery Required"
+                ? observedRecoveryEvent === "FULLSCREEN_EXIT" ||
+                  (!media.state.fullscreenActive &&
+                    (!attempt.policy.requireWebcam || media.state.cameraActive) &&
+                    (!attempt.policy.requireScreenShare || media.state.screenShareActive))
+                  ? "Examination Attempt Paused — Fullscreen Recovery Required"
+                  : "Examination Attempt Paused — Media Recovery Required"
                 : "Re-Verify Required Proctoring Streams"}
             </DialogTitle>
             <DialogDescription>
-              {attempt.pauseReason ??
-                "Please restore all required camera, screen sharing, and fullscreen states to continue. Answer autosaving is suspended while paused; your server deadline remains unchanged."}
+              Observed event: {formatObservedEventLabel(observedRecoveryEvent)}
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3 text-sm">
-            {violationCount > 0 && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
-                Strike recorded: <strong>{violationCount} of {strikeThreshold}</strong> (
-                {Math.max(0, strikeThreshold - violationCount)} remaining before auto-submission).
+            {telemetrySyncing && violationCount === 0 && (
+              <div className="rounded-md border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                Confirming integrity telemetry with server...
               </div>
             )}
+
+            {telemetryError && (
+              <div
+                role="alert"
+                className="rounded-md border border-destructive/50 bg-destructive/10 p-2.5 text-xs text-destructive"
+              >
+                {telemetryError}
+              </div>
+            )}
+
+            {violationCount > 0 && (
+              <div
+                role="alert"
+                className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
+              >
+                <p className="font-semibold">
+                  Your examination has recorded{" "}
+                  {violationCount === 1
+                    ? "one integrity violation."
+                    : `${violationCount} integrity violations.`}
+                </p>
+                <p>
+                  {recoveryInstructionLabel}{" "}
+                  {remainingStrikes === 1
+                    ? "Another qualifying violation will automatically submit your examination."
+                    : `${remainingStrikes} qualifying violation(s) remain before automatic submission.`}
+                </p>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-xs">
+              <span>Remaining examination time (server clock continues)</span>
+              <strong className="font-mono text-sm">{formatCountdown(remainingSeconds)}</strong>
+            </div>
+
             <div className="space-y-2 rounded-md border bg-muted/30 p-3 text-xs">
               {attempt.policy.requireWebcam && (
                 <div className="flex items-center justify-between gap-2">
@@ -1343,12 +1772,23 @@ export function StudentExamTakingPage() {
                 </div>
               )}
               {attempt.policy.requireFullscreen && (
-                <div className="flex items-center justify-between gap-2">
-                  <span>Fullscreen: {media.state.fullscreenActive ? "Active" : "Exited"}</span>
-                  {!media.state.fullscreenActive && (
-                    <Button size="sm" variant="outline" onClick={() => void media.requestFullscreen()}>
-                      Enter Fullscreen
-                    </Button>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span>Fullscreen: {media.state.fullscreenActive ? "Active" : "Exited"}</span>
+                    {!media.state.fullscreenActive && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => void media.requestFullscreen()}
+                      >
+                        Enter Fullscreen
+                      </Button>
+                    )}
+                  </div>
+                  {media.state.windowMaximizedOnly && !media.state.fullscreenActive && (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen.
+                    </p>
                   )}
                 </div>
               )}
@@ -1358,10 +1798,20 @@ export function StudentExamTakingPage() {
               <p className="text-xs text-destructive">{media.state.lastError}</p>
             )}
 
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              {telemetryError && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={telemetrySyncing}
+                  onClick={() => void flushQueuedViolations()}
+                >
+                  Retry Sync
+                </Button>
+              )}
               <Button
                 type="button"
-                disabled={missingRequiredMedia || resuming}
+                disabled={missingRequiredMedia || resuming || telemetrySyncing}
                 onClick={() => void handleResumeProctoredAttempt()}
               >
                 {resuming ? "Resuming..." : "Resume Examination"}

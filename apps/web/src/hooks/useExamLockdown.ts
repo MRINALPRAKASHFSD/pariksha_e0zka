@@ -4,13 +4,14 @@ import {
   IntegrityEventType,
   type ProctoringPolicyConfig,
 } from "@pariksha/shared";
+import { isDomFullscreenActive, subscribeFullscreenChange } from "@/lib/fullscreen";
 
 export interface LockdownViolationPayload {
   clientEventId: string;
   eventType: IntegrityEventType;
   description: string;
   confidence: IntegrityEventConfidence;
-  metadata?: Record<string, unknown>;
+  metadata?: Record<string, string | number | boolean | null>;
 }
 
 interface UseExamLockdownOptions {
@@ -31,7 +32,7 @@ const KNOWN_EXTENSION_SELECTORS = [
   "[class*='grammarly']",
 ];
 
-function createClientEventId(): string {
+export function createClientEventId(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID();
   }
@@ -53,14 +54,16 @@ export function useExamLockdown({
 }: UseExamLockdownOptions) {
   const onViolationRef = useRef(onViolation);
   const onNoticeRef = useRef(onNotice);
+  const pausedRef = useRef(paused);
   onViolationRef.current = onViolation;
   onNoticeRef.current = onNotice;
+  pausedRef.current = paused;
 
   const recentEmitRef = useRef<Record<string, number>>({});
   const extensionDetectedKeysRef = useRef<Set<string>>(new Set());
-  const wasFullscreenRef = useRef<boolean>(
-    typeof document !== "undefined" ? Boolean(document.fullscreenElement) : false,
-  );
+  const wasFullscreenRef = useRef<boolean>(isDomFullscreenActive());
+  const focusCycleRef = useRef<number>(1);
+  const focusLostOpenRef = useRef<boolean>(false);
 
   const emitOnceWithin = (
     throttleKey: string,
@@ -88,48 +91,92 @@ export function useExamLockdown({
   const detectExtensionsHeuristic = Boolean(policy?.detectExtensionsHeuristic);
 
   useEffect(() => {
-    if (!enabled || paused || !policy) {
+    if (!enabled || !policy) {
       return;
     }
 
-    wasFullscreenRef.current = Boolean(document.fullscreenElement);
+    // Initialize fullscreen baseline from standard + WebKit document fullscreen state
+    wasFullscreenRef.current = isDomFullscreenActive();
 
     const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        if (focusLostOpenRef.current) {
+          focusLostOpenRef.current = false;
+          focusCycleRef.current += 1;
+        }
+        return;
+      }
+
+      if (pausedRef.current) {
+        return;
+      }
+
       if (document.visibilityState === "hidden" && detectTabSwitch) {
-        emitOnceWithin("TAB_SWITCH", 400, {
+        focusLostOpenRef.current = true;
+        emitOnceWithin("TAB_SWITCH", 250, {
           eventType: IntegrityEventType.TAB_SWITCH,
           description: "Candidate switched away from the examination browser tab.",
           confidence: IntegrityEventConfidence.OBSERVED,
-          metadata: { visibilityState: document.visibilityState },
+          metadata: {
+            visibilityState: document.visibilityState,
+            focusCycle: focusCycleRef.current,
+          },
         });
       }
     };
 
+    const handleWindowFocus = () => {
+      if (document.visibilityState === "visible" && focusLostOpenRef.current) {
+        focusLostOpenRef.current = false;
+        focusCycleRef.current += 1;
+      }
+    };
+
     const handleWindowBlur = () => {
+      if (pausedRef.current) {
+        return;
+      }
       if (document.visibilityState === "hidden") {
         // Let visibilitychange handle tab switch cleanly without double firing blur
         return;
       }
       if (detectWindowBlur) {
-        emitOnceWithin("WINDOW_BLUR", 400, {
+        focusLostOpenRef.current = true;
+        emitOnceWithin("WINDOW_BLUR", 250, {
           eventType: IntegrityEventType.WINDOW_BLUR,
           description: "Examination browser window lost operating-system focus.",
           confidence: IntegrityEventConfidence.OBSERVED,
+          metadata: {
+            focusCycle: focusCycleRef.current,
+          },
         });
       }
     };
 
-    const handleFullscreenChange = () => {
-      const nowFs = Boolean(document.fullscreenElement);
-      if (wasFullscreenRef.current && !nowFs && detectFullscreenExit) {
-        emitOnceWithin("FULLSCREEN_EXIT", 400, {
+    const unsubscribeFullscreen = subscribeFullscreenChange(document, (nowFs) => {
+      const previouslyFullscreen = wasFullscreenRef.current;
+      wasFullscreenRef.current = nowFs;
+
+      if (nowFs) {
+        // Re-entering fullscreen closes any prior focus/fullscreen incident cycle
+        if (focusLostOpenRef.current) {
+          focusLostOpenRef.current = false;
+          focusCycleRef.current += 1;
+        }
+        return;
+      }
+
+      if (previouslyFullscreen && !nowFs && !pausedRef.current && detectFullscreenExit) {
+        emitOnceWithin("FULLSCREEN_EXIT", 250, {
           eventType: IntegrityEventType.FULLSCREEN_EXIT,
-          description: "Candidate exited fullscreen mode while the examination remained active.",
+          description: "Fullscreen mode exited.",
           confidence: IntegrityEventConfidence.OBSERVED,
+          metadata: {
+            focusCycle: focusCycleRef.current,
+          },
         });
       }
-      wasFullscreenRef.current = nowFs;
-    };
+    });
 
     const handleCopy = (e: ClipboardEvent) => {
       if (!restrictCopyPasteCut && !detectClipboard) return;
@@ -137,6 +184,7 @@ export function useExamLockdown({
         e.preventDefault();
         onNoticeRef.current?.("Clipboard copy is disabled during this examination.");
       }
+      if (pausedRef.current) return;
       emitOnceWithin("CLIPBOARD_COPY", 300, {
         eventType: IntegrityEventType.COPY_ATTEMPT,
         description: "Clipboard copy attempt blocked inside examination view.",
@@ -150,6 +198,7 @@ export function useExamLockdown({
         e.preventDefault();
         onNoticeRef.current?.("Clipboard cut is disabled during this examination.");
       }
+      if (pausedRef.current) return;
       emitOnceWithin("CLIPBOARD_CUT", 300, {
         eventType: IntegrityEventType.CUT_ATTEMPT,
         description: "Clipboard cut attempt blocked inside examination view.",
@@ -163,6 +212,7 @@ export function useExamLockdown({
         e.preventDefault();
         onNoticeRef.current?.("Clipboard paste is disabled during this examination.");
       }
+      if (pausedRef.current) return;
       emitOnceWithin("CLIPBOARD_PASTE", 300, {
         eventType: IntegrityEventType.PASTE_ATTEMPT,
         description: "Clipboard paste attempt blocked inside examination view.",
@@ -174,6 +224,7 @@ export function useExamLockdown({
       if (!restrictRightClick) return;
       e.preventDefault();
       onNoticeRef.current?.("Context menu / right-click is disabled during the examination.");
+      if (pausedRef.current) return;
       emitOnceWithin("RIGHT_CLICK", 500, {
         eventType: IntegrityEventType.RIGHT_CLICK_ATTEMPT,
         description: "Context menu (right-click) was attempted inside examination workspace.",
@@ -184,7 +235,6 @@ export function useExamLockdown({
     const handleSelectStart = (e: Event) => {
       if (!restrictTextSelection) return;
       if (isEditableResponseElement(e.target)) {
-        // Allow normal editing cursor/selection inside subjective answer textarea
         return;
       }
       e.preventDefault();
@@ -207,6 +257,7 @@ export function useExamLockdown({
               : IntegrityEventType.PASTE_ATTEMPT;
         const label = key === "c" ? "copy" : key === "x" ? "cut" : "paste";
         onNoticeRef.current?.(`Keyboard shortcut Ctrl/Cmd+${key.toUpperCase()} (${label}) is restricted.`);
+        if (pausedRef.current) return;
         emitOnceWithin(`CLIPBOARD_${label.toUpperCase()}`, 300, {
           eventType,
           description: `Restricted keyboard ${label} shortcut detected.`,
@@ -217,11 +268,11 @@ export function useExamLockdown({
 
       if (key === "a" && restrictSelectAll) {
         if (isEditableResponseElement(e.target)) {
-          // Do not break normal editing in subjective fields unless external copy attempted
           return;
         }
         e.preventDefault();
         onNoticeRef.current?.("Select-all shortcut is disabled outside answer text fields.");
+        if (pausedRef.current) return;
         emitOnceWithin("SELECT_ALL", 500, {
           eventType: IntegrityEventType.SELECT_ALL_ATTEMPT,
           description: "Select-all shortcut blocked on examination content.",
@@ -236,8 +287,8 @@ export function useExamLockdown({
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("focus", handleWindowFocus);
     window.addEventListener("blur", handleWindowBlur);
-    document.addEventListener("fullscreenchange", handleFullscreenChange);
     document.addEventListener("copy", handleCopy);
     document.addEventListener("cut", handleCut);
     document.addEventListener("paste", handlePaste);
@@ -248,7 +299,7 @@ export function useExamLockdown({
 
     let observer: MutationObserver | null = null;
     const scanHeuristicDom = () => {
-      if (!detectExtensionsHeuristic) return;
+      if (!detectExtensionsHeuristic || pausedRef.current) return;
 
       for (const selector of KNOWN_EXTENSION_SELECTORS) {
         const match = document.querySelector(selector);
@@ -273,7 +324,11 @@ export function useExamLockdown({
 
       const extScripts = Array.from(document.querySelectorAll("script[src]")).filter((el) => {
         const src = el.getAttribute("src") ?? "";
-        return src.startsWith("chrome-extension://") || src.startsWith("moz-extension://");
+        return (
+          src.startsWith("chrome-extension://") ||
+          src.startsWith("moz-extension://") ||
+          src.startsWith("safari-web-extension://")
+        );
       });
       if (extScripts.length > 0 && !extensionDetectedKeysRef.current.has("ext-script")) {
         extensionDetectedKeysRef.current.add("ext-script");
@@ -312,9 +367,10 @@ export function useExamLockdown({
     }
 
     return () => {
+      unsubscribeFullscreen();
       document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("focus", handleWindowFocus);
       window.removeEventListener("blur", handleWindowBlur);
-      document.removeEventListener("fullscreenchange", handleFullscreenChange);
       document.removeEventListener("copy", handleCopy);
       document.removeEventListener("cut", handleCut);
       document.removeEventListener("paste", handlePaste);
@@ -328,7 +384,6 @@ export function useExamLockdown({
     };
   }, [
     enabled,
-    paused,
     policy,
     detectTabSwitch,
     detectWindowBlur,
