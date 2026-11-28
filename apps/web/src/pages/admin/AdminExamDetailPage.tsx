@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -16,12 +16,17 @@ import {
   ExamStatus,
   type ExamAttemptSummaryDto,
   type ExamDetailDto,
+  type ExamRetakeAuthorizationDto,
+  type ExamRetakeReviewRequestDto,
+  type IntegrityEventDto,
 } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { useToast } from "@/context/toast-context";
 import {
+  formatAttemptStatusLabel,
   formatDateTimeShort,
   formatQuestionTypeLabel,
+  formatSubmissionReasonLabel,
   fromDateTimeLocalValue,
   getAttemptStatusBadgeVariant,
   getExamStatusBadgeVariant,
@@ -40,8 +45,30 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ExamGradingWorkspace } from "@/components/ExamGradingWorkspace";
+import { ExamAnalyticsPanel } from "@/components/ExamAnalyticsPanel";
 
-type AdminTab = "controls" | "questions" | "attempts";
+type AdminTab = "controls" | "questions" | "attempts" | "retakes" | "results" | "analytics";
+
+interface EnrolledStudentSummary {
+  id: string;
+  fullName: string;
+  email: string;
+  status: string;
+  attemptsUsed: number;
+  hasActiveAttempt: boolean;
+  latestStatus: string | null;
+  latestReason: string | null;
+  latestReceiptCode: string | null;
+  totalViolations: number;
+}
+
+interface StudentRetakeInspection {
+  student: { id: string; fullName: string; email: string; status: string };
+  attempts: ExamAttemptSummaryDto[];
+  integrityEvents: IntegrityEventDto[];
+  authorizations: ExamRetakeAuthorizationDto[];
+}
 
 export function AdminExamDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -59,11 +86,32 @@ export function AdminExamDetailPage() {
   const [windowEnd, setWindowEnd] = useState("");
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [maxAttempts, setMaxAttempts] = useState("1");
+  const [isPracticeExam, setIsPracticeExam] = useState(false);
+  const [allowRetakeAfterManualSubmit, setAllowRetakeAfterManualSubmit] = useState(false);
+  const [allowRetakeAfterExpiration, setAllowRetakeAfterExpiration] = useState(false);
+  const [allowRetakeAfterViolation, setAllowRetakeAfterViolation] = useState(false);
+  const [allowRetakeAfterTermination, setAllowRetakeAfterTermination] = useState(false);
+  const [requireAdminRetakeAuthorization, setRequireAdminRetakeAuthorization] = useState(false);
+  const [retakeCooldownMinutes, setRetakeCooldownMinutes] = useState("0");
   const [passingMarks, setPassingMarks] = useState("0");
   const [isEnabled, setIsEnabled] = useState(true);
   const [allowUnproctoredDev, setAllowUnproctoredDev] = useState(false);
   const [activateImmediately, setActivateImmediately] = useState(true);
   const [busyAction, setBusyAction] = useState(false);
+
+  // Retake Authorization state
+  const [authorizations, setAuthorizations] = useState<ExamRetakeAuthorizationDto[]>([]);
+  const [reviewRequests, setReviewRequests] = useState<ExamRetakeReviewRequestDto[]>([]);
+  const [enrolledStudents, setEnrolledStudents] = useState<EnrolledStudentSummary[]>([]);
+  const [grantDialogOpen, setGrantDialogOpen] = useState(false);
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [studentInspection, setStudentInspection] = useState<StudentRetakeInspection | null>(null);
+  const [loadingInspection, setLoadingInspection] = useState(false);
+  const [grantPermittedAttempts, setGrantPermittedAttempts] = useState("1");
+  const [grantReason, setGrantReason] = useState("");
+  const [grantExpiresAt, setGrantExpiresAt] = useState("");
+  const [grantBypassCooldown, setGrantBypassCooldown] = useState(true);
+  const [grantReviewRequestId, setGrantReviewRequestId] = useState<string | undefined>(undefined);
 
   // Reject / Cancel dialogs
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -76,27 +124,48 @@ export function AdminExamDetailPage() {
     setWindowEnd(toDateTimeLocalValue(detail.windowEnd));
     setDurationMinutes(String(detail.durationMinutes));
     setMaxAttempts(String(detail.maxAttempts));
+    setIsPracticeExam(detail.retakePolicy.isPracticeExam);
+    setAllowRetakeAfterManualSubmit(detail.retakePolicy.allowRetakeAfterManualSubmit);
+    setAllowRetakeAfterExpiration(detail.retakePolicy.allowRetakeAfterExpiration);
+    setAllowRetakeAfterViolation(detail.retakePolicy.allowRetakeAfterViolation);
+    setAllowRetakeAfterTermination(detail.retakePolicy.allowRetakeAfterTermination);
+    setRequireAdminRetakeAuthorization(detail.retakePolicy.requireAdminRetakeAuthorization);
+    setRetakeCooldownMinutes(String(detail.retakePolicy.retakeCooldownMinutes));
     setPassingMarks(String(detail.passingMarks));
     setIsEnabled(detail.isEnabled);
     setAllowUnproctoredDev(detail.allowUnproctoredDev);
   };
 
+  const loadSeqRef = useRef(0);
+
   const loadExam = useCallback(async (showSkeleton = false) => {
     if (!id) return;
+    const seq = ++loadSeqRef.current;
     if (showSkeleton) setLoading(true);
     setError(null);
     try {
-      const [detail, attemptList] = await Promise.all([
+      const [detail, attemptList, retakeBundle] = await Promise.all([
         apiRequest<ExamDetailDto>(`/admin/exams/${id}`),
         apiRequest<ExamAttemptSummaryDto[]>(`/admin/exams/${id}/attempts`),
+        apiRequest<{
+          authorizations: ExamRetakeAuthorizationDto[];
+          reviewRequests: ExamRetakeReviewRequestDto[];
+          enrolledStudents: EnrolledStudentSummary[];
+        }>(`/admin/exams/${id}/retake-authorizations`),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setExam(detail);
       setAttempts(attemptList);
+      setAuthorizations(retakeBundle.authorizations);
+      setReviewRequests(retakeBundle.reviewRequests);
+      setEnrolledStudents(retakeBundle.enrolledStudents);
+      setSelectedStudentId((prev) => prev || retakeBundle.enrolledStudents[0]?.id || "");
       syncForm(detail);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof ApiClientError ? err.message : "Failed to load examination details.");
     } finally {
-      if (showSkeleton) setLoading(false);
+      if (showSkeleton && seq === loadSeqRef.current) setLoading(false);
     }
   }, [id]);
 
@@ -115,6 +184,13 @@ export function AdminExamDetailPage() {
           windowEnd: fromDateTimeLocalValue(windowEnd),
           durationMinutes: Number(durationMinutes),
           maxAttempts: Number(maxAttempts),
+          isPracticeExam,
+          allowRetakeAfterManualSubmit,
+          allowRetakeAfterExpiration,
+          allowRetakeAfterViolation,
+          allowRetakeAfterTermination,
+          requireAdminRetakeAuthorization,
+          retakeCooldownMinutes: Number(retakeCooldownMinutes),
           passingMarks: Number(passingMarks),
           allowUnproctoredDev,
           activateImmediately,
@@ -126,7 +202,7 @@ export function AdminExamDetailPage() {
         title: activateImmediately ? "Exam approved and activated" : "Exam approved",
         description: allowUnproctoredDev
           ? "Development-only unproctored delivery enabled."
-          : "Mandatory Phase 5 proctoring remains enforced.",
+          : "Mandatory browser proctoring remains enforced.",
       });
     } catch (err) {
       pushToast({
@@ -173,6 +249,13 @@ export function AdminExamDetailPage() {
           windowEnd: fromDateTimeLocalValue(windowEnd),
           durationMinutes: Number(durationMinutes),
           maxAttempts: Number(maxAttempts),
+          isPracticeExam,
+          allowRetakeAfterManualSubmit,
+          allowRetakeAfterExpiration,
+          allowRetakeAfterViolation,
+          allowRetakeAfterTermination,
+          requireAdminRetakeAuthorization,
+          retakeCooldownMinutes: Number(retakeCooldownMinutes),
           passingMarks: Number(passingMarks),
           isEnabled,
           allowUnproctoredDev,
@@ -301,6 +384,128 @@ export function AdminExamDetailPage() {
     }
   };
 
+  const loadStudentInspection = useCallback(
+    async (studentId: string) => {
+      if (!id || !studentId) {
+        setStudentInspection(null);
+        return;
+      }
+      setLoadingInspection(true);
+      try {
+        const res = await apiRequest<StudentRetakeInspection>(
+          `/admin/exams/${id}/students/${studentId}/history`,
+        );
+        setStudentInspection(res);
+      } catch {
+        setStudentInspection(null);
+      } finally {
+        setLoadingInspection(false);
+      }
+    },
+    [id],
+  );
+
+  useEffect(() => {
+    if (grantDialogOpen && selectedStudentId) {
+      void loadStudentInspection(selectedStudentId);
+    }
+  }, [grantDialogOpen, selectedStudentId, loadStudentInspection]);
+
+  const openGrantDialogForStudent = (studentId?: string, reviewRequestId?: string) => {
+    if (studentId) {
+      setSelectedStudentId(studentId);
+    } else if (!selectedStudentId && enrolledStudents[0]) {
+      setSelectedStudentId(enrolledStudents[0].id);
+    }
+    setGrantReviewRequestId(reviewRequestId);
+    setGrantPermittedAttempts("1");
+    setGrantReason("");
+    setGrantExpiresAt("");
+    setGrantBypassCooldown(true);
+    setGrantDialogOpen(true);
+  };
+
+  const handleGrantRetakeAuthorization = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!exam || !selectedStudentId) return;
+    setBusyAction(true);
+    try {
+      await apiRequest<ExamRetakeAuthorizationDto>(
+        `/admin/exams/${exam.id}/retake-authorizations`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            studentId: selectedStudentId,
+            permittedAttempts: Number(grantPermittedAttempts),
+            reason: grantReason.trim(),
+            expiresAt: grantExpiresAt ? fromDateTimeLocalValue(grantExpiresAt) : null,
+            bypassCooldown: grantBypassCooldown,
+            ...(grantReviewRequestId ? { reviewRequestId: grantReviewRequestId } : {}),
+          }),
+        },
+      );
+      setGrantDialogOpen(false);
+      setGrantReason("");
+      setGrantExpiresAt("");
+      setGrantReviewRequestId(undefined);
+      pushToast({
+        title: "Retake authorized",
+        description: "Student-specific retake authorization has been recorded and audited.",
+      });
+      await loadExam();
+    } catch (err) {
+      pushToast({
+        title: "Could not authorize retake",
+        description: err instanceof ApiClientError ? err.message : "Verify student eligibility.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleRevokeRetakeAuthorization = async (authorizationId: string) => {
+    if (!exam) return;
+    setBusyAction(true);
+    try {
+      await apiRequest(`/admin/exams/${exam.id}/retake-authorizations/${authorizationId}/revoke`, {
+        method: "POST",
+        body: JSON.stringify({ reason: "Revoked by administrator via exam control panel" }),
+      });
+      pushToast({ title: "Retake authorization revoked" });
+      await loadExam();
+    } catch (err) {
+      pushToast({
+        title: "Revocation failed",
+        description: err instanceof ApiClientError ? err.message : "Could not revoke authorization.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDismissReviewRequest = async (requestId: string) => {
+    if (!exam) return;
+    setBusyAction(true);
+    try {
+      await apiRequest(`/admin/exams/${exam.id}/retake-review-requests/${requestId}/resolve`, {
+        method: "POST",
+        body: JSON.stringify({
+          status: "DISMISSED",
+          resolutionNote: "Reviewed by administrator without granting retake",
+        }),
+      });
+      pushToast({ title: "Review request dismissed" });
+      await loadExam();
+    } catch (err) {
+      pushToast({
+        title: "Action failed",
+        description: err instanceof ApiClientError ? err.message : "Could not dismiss request.",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl space-y-4">
@@ -343,7 +548,7 @@ export function AdminExamDetailPage() {
             {exam.allowUnproctoredDev ? (
               <Badge variant="warning">Development Unproctored</Badge>
             ) : (
-              <Badge variant="outline">Phase 5 Proctoring Required</Badge>
+              <Badge variant="outline">Proctoring Required</Badge>
             )}
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">{exam.title}</h1>
@@ -365,7 +570,7 @@ export function AdminExamDetailPage() {
         </div>
       </div>
 
-      {/* Phase 5 Proctoring Preflight Banner */}
+      {/* Proctoring Preflight Mode Summary */}
       <Card
         className={
           exam.preflight.canStartAttempt
@@ -377,7 +582,7 @@ export function AdminExamDetailPage() {
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
           <div className="space-y-1">
             <p className="font-medium">
-              Preflight Mode: {exam.preflight.mode} — {exam.preflight.bannerLabel}
+              Proctoring Requirement: {exam.preflight.mode} — {exam.preflight.bannerLabel}
             </p>
             <p className="text-xs text-muted-foreground">
               {exam.preflight.canStartAttempt && exam.allowUnproctoredDev
@@ -402,6 +607,9 @@ export function AdminExamDetailPage() {
             ["controls", "Approval & Scheduling"],
             ["questions", `Questions & Keys (${exam.questions.length})`],
             ["attempts", `Attempts & Submissions (${attempts.length})`],
+            ["retakes", `Retake Authorizations (${authorizations.length})`],
+            ["results", "Grading & Results"],
+            ["analytics", "Analytics"],
           ] as Array<[AdminTab, string]>
         ).map(([key, label]) => (
           <Button
@@ -421,7 +629,7 @@ export function AdminExamDetailPage() {
             <CardHeader>
               <CardTitle>Scheduling &amp; Delivery Configuration</CardTitle>
               <CardDescription>
-                Control authoritative start/end availability window, duration, attempt limit, enable state, and unproctored Phase 4 toggle.
+                Control authoritative start/end availability window, duration, attempt limit, enable state, and development unproctored delivery.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -488,6 +696,112 @@ export function AdminExamDetailPage() {
                   </div>
                 </div>
 
+                <div className="space-y-3 rounded-md border p-3 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">Administrator Retake &amp; Attempt Policy</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setMaxAttempts("1");
+                          setIsPracticeExam(false);
+                          setAllowRetakeAfterManualSubmit(false);
+                          setAllowRetakeAfterExpiration(false);
+                          setAllowRetakeAfterViolation(false);
+                          setAllowRetakeAfterTermination(false);
+                          setRequireAdminRetakeAuthorization(false);
+                          setRetakeCooldownMinutes("0");
+                        }}
+                      >
+                        Strict Single-Attempt Preset
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          if (Number(maxAttempts) < 2) setMaxAttempts("3");
+                          setIsPracticeExam(true);
+                          setAllowRetakeAfterManualSubmit(true);
+                          setAllowRetakeAfterExpiration(true);
+                          setAllowRetakeAfterViolation(false);
+                          setAllowRetakeAfterTermination(false);
+                          setRequireAdminRetakeAuthorization(false);
+                        }}
+                      >
+                        Practice Multi-Attempt Preset
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={isPracticeExam}
+                        onChange={(e) => setIsPracticeExam(e.target.checked)}
+                      />
+                      Practice / Multi-Attempt Examination
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allowRetakeAfterManualSubmit}
+                        onChange={(e) => setAllowRetakeAfterManualSubmit(e.target.checked)}
+                      />
+                      Allow Retakes After Manual Submission
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allowRetakeAfterExpiration}
+                        onChange={(e) => setAllowRetakeAfterExpiration(e.target.checked)}
+                      />
+                      Allow Retakes After Time Expiration
+                    </label>
+                    <label className="flex items-center gap-2 text-destructive font-medium">
+                      <input
+                        type="checkbox"
+                        checked={allowRetakeAfterViolation}
+                        onChange={(e) => setAllowRetakeAfterViolation(e.target.checked)}
+                      />
+                      Allow Retakes After Violation Auto-Submit
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allowRetakeAfterTermination}
+                        onChange={(e) => setAllowRetakeAfterTermination(e.target.checked)}
+                      />
+                      Allow Retakes After Admin Termination
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={requireAdminRetakeAuthorization}
+                        onChange={(e) => setRequireAdminRetakeAuthorization(e.target.checked)}
+                      />
+                      Require Admin Authorization for All Retakes
+                    </label>
+                  </div>
+
+                  <div className="max-w-xs space-y-1 pt-1">
+                    <Label htmlFor="adm-cooldown" className="text-xs">
+                      Retake Cooldown (minutes)
+                    </Label>
+                    <Input
+                      id="adm-cooldown"
+                      type="number"
+                      min={0}
+                      max={10080}
+                      value={retakeCooldownMinutes}
+                      onChange={(e) => setRetakeCooldownMinutes(e.target.value)}
+                    />
+                  </div>
+                </div>
+
                 <div className="space-y-2 rounded-md border p-3 text-sm">
                   <label className="flex items-center gap-2 font-medium">
                     <input
@@ -508,7 +822,7 @@ export function AdminExamDetailPage() {
                     <span>
                       <strong>Enable Development-Only Unproctored Delivery</strong>
                       <span className="block text-xs text-muted-foreground">
-                        When unchecked, exam starts are blocked with PROCTORING_UNAVAILABLE until Phase 5 proctoring is implemented.
+                        When unchecked, candidates must pass webcam, screen-share, and fullscreen preflight verification under the active proctoring policy before starting an attempt.
                       </span>
                     </span>
                   </label>
@@ -709,15 +1023,25 @@ export function AdminExamDetailPage() {
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-xs">{a.receiptCode ?? "—"}</td>
                         <td className="py-2.5">
-                          {(a.status === "IN_PROGRESS" || a.status === "PAUSED") && (
-                            <Button
-                              variant="destructive"
-                              size="sm"
-                              onClick={() => void handleForceTerminate(a.id)}
-                            >
-                              Terminate
-                            </Button>
-                          )}
+                          <div className="flex flex-wrap gap-1.5">
+                            {(a.status === "IN_PROGRESS" || a.status === "PAUSED") ? (
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                onClick={() => void handleForceTerminate(a.id)}
+                              >
+                                Terminate
+                              </Button>
+                            ) : (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => openGrantDialogForStudent(a.student.id)}
+                              >
+                                Authorize Retake
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -728,6 +1052,283 @@ export function AdminExamDetailPage() {
           </CardContent>
         </Card>
       )}
+
+      {tab === "retakes" && (
+        <div className="space-y-6">
+          {reviewRequests.some((r) => r.status === "PENDING") && (
+            <Card className="border-amber-500/40 bg-amber-500/5">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Pending Teacher Retake Review Requests</CardTitle>
+                <CardDescription>
+                  Course instructors submitted these review requests; only administrators can authorize retakes.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {reviewRequests
+                  .filter((r) => r.status === "PENDING")
+                  .map((reqItem) => (
+                    <div
+                      key={reqItem.id}
+                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-background p-3 text-sm"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="font-medium">
+                          {reqItem.studentName} ({reqItem.studentEmail})
+                        </div>
+                        <div className="text-xs text-muted-foreground">
+                          Requested by {reqItem.requestedByName} · {formatDateTimeShort(reqItem.createdAt)}
+                        </div>
+                        <div className="text-xs">Reason: {reqItem.reason}</div>
+                      </div>
+                      <div className="flex gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => openGrantDialogForStudent(reqItem.studentId, reqItem.id)}
+                        >
+                          Review &amp; Authorize Retake
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyAction}
+                          onClick={() => void handleDismissReviewRequest(reqItem.id)}
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+              <div>
+                <CardTitle>Administrator Retake Authorizations</CardTitle>
+                <CardDescription>
+                  Student-specific, single- or multi-attempt retake grants. Existing finalized attempts and integrity logs remain immutable.
+                </CardDescription>
+              </div>
+              <Button onClick={() => openGrantDialogForStudent()}>
+                Authorize Student Retake
+              </Button>
+            </CardHeader>
+            <CardContent>
+              {authorizations.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No retake authorizations have been issued for this examination yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b text-xs text-muted-foreground">
+                      <tr>
+                        <th className="py-2 pr-3">Candidate</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Consumed / Permitted</th>
+                        <th className="py-2 pr-3">Reason</th>
+                        <th className="py-2 pr-3">Authorized By</th>
+                        <th className="py-2 pr-3">Created / Expires</th>
+                        <th className="py-2">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {authorizations.map((auth) => (
+                        <tr key={auth.id} className="border-b last:border-0">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-medium">{auth.studentName}</div>
+                            <div className="text-xs text-muted-foreground">{auth.studentEmail}</div>
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <Badge
+                              variant={
+                                auth.status === "ACTIVE"
+                                  ? "success"
+                                  : auth.status === "CONSUMED"
+                                    ? "default"
+                                    : "destructive"
+                              }
+                            >
+                              {auth.status}
+                            </Badge>
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            {auth.consumedAttempts} / {auth.permittedAttempts}
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs max-w-xs">{auth.reason}</td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            <div>{auth.authorizedByName}</div>
+                            <div className="text-muted-foreground">{auth.authorizedByEmail}</div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                            <div>Issued: {formatDateTimeShort(auth.createdAt)}</div>
+                            <div>
+                              {auth.revokedAt
+                                ? `Revoked: ${formatDateTimeShort(auth.revokedAt)}`
+                                : auth.expiresAt
+                                  ? `Expires: ${formatDateTimeShort(auth.expiresAt)}`
+                                  : "No expiry"}
+                            </div>
+                          </td>
+                          <td className="py-2.5">
+                            {auth.status === "ACTIVE" && (
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                disabled={busyAction}
+                                onClick={() => void handleRevokeRetakeAuthorization(auth.id)}
+                              >
+                                Revoke
+                              </Button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {tab === "results" && id && (
+        <ExamGradingWorkspace examId={id} rolePrefix="admin" onExamMutated={() => loadExam(false)} />
+      )}
+
+      {tab === "analytics" && id && <ExamAnalyticsPanel examId={id} rolePrefix="admin" />}
+
+      <Dialog open={grantDialogOpen} onOpenChange={setGrantDialogOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Authorize Student Examination Retake</DialogTitle>
+            <DialogDescription>
+              Inspect previous attempts, submission reasons, and integrity events before granting an audited retake authorization.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={(e) => void handleGrantRetakeAuthorization(e)} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="retake-student">Enrolled Student</Label>
+              <select
+                id="retake-student"
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                value={selectedStudentId}
+                onChange={(e) => setSelectedStudentId(e.target.value)}
+                required
+              >
+                {enrolledStudents.length === 0 && (
+                  <option value="">No active enrolled students</option>
+                )}
+                {enrolledStudents.map((stu) => (
+                  <option key={stu.id} value={stu.id}>
+                    {stu.fullName} ({stu.email}) — {stu.attemptsUsed} attempt(s)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {loadingInspection ? (
+              <Skeleton className="h-24 w-full" />
+            ) : studentInspection ? (
+              <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-xs">
+                <p className="font-semibold text-foreground">
+                  Candidate Previous Attempts ({studentInspection.attempts.length}) &amp; Integrity Events (
+                  {studentInspection.integrityEvents.length})
+                </p>
+                {studentInspection.attempts.length === 0 ? (
+                  <p className="text-muted-foreground">No previous attempts recorded for this student.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {studentInspection.attempts.map((att) => (
+                      <li key={att.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Attempt #{att.attemptNumber}:{" "}
+                          <strong>{formatAttemptStatusLabel(att.status)}</strong> (
+                          {formatSubmissionReasonLabel(att.finalizationReason)}) · Violations:{" "}
+                          <strong>{att.violationCount}</strong>
+                        </span>
+                        <span className="font-mono">{att.receiptCode ?? "Active"}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {studentInspection.integrityEvents.length > 0 && (
+                  <div className="border-t pt-2">
+                    <p className="font-medium text-foreground">Recent Integrity Events:</p>
+                    <ul className="mt-1 max-h-24 space-y-0.5 overflow-y-auto text-muted-foreground">
+                      {studentInspection.integrityEvents.slice(0, 6).map((ev) => (
+                        <li key={ev.id}>
+                          [{ev.eventType}] {ev.countedAsStrike ? `(Strike #${ev.violationNumberAfter})` : "(Info)"}{" "}
+                          — {ev.description}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="retake-permitted">Additional Permitted Attempts</Label>
+                <Input
+                  id="retake-permitted"
+                  type="number"
+                  min={1}
+                  max={10}
+                  value={grantPermittedAttempts}
+                  onChange={(e) => setGrantPermittedAttempts(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="retake-expires">Authorization Expiration (Optional)</Label>
+                <Input
+                  id="retake-expires"
+                  type="datetime-local"
+                  value={grantExpiresAt}
+                  onChange={(e) => setGrantExpiresAt(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="retake-reason">Mandatory Authorization Reason</Label>
+              <textarea
+                id="retake-reason"
+                rows={3}
+                className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                placeholder="Document verified technical issue, accommodation, or appeal outcome..."
+                value={grantReason}
+                onChange={(e) => setGrantReason(e.target.value)}
+                required
+                minLength={5}
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                checked={grantBypassCooldown}
+                onChange={(e) => setGrantBypassCooldown(e.target.checked)}
+              />
+              Allow immediate start (bypass retake cooldown window if configured)
+            </label>
+
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => setGrantDialogOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busyAction || !selectedStudentId}>
+                {busyAction ? "Authorizing..." : "Confirm Retake Authorization"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
         <DialogContent>

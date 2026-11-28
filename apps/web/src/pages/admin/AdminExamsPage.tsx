@@ -60,7 +60,7 @@ export function AdminExamsPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Examination Control Center</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Review teacher submissions, approve and schedule windows, pause/cancel live exams, and manage Phase 4 delivery policies.
+          Review teacher submissions, approve and schedule windows, pause or cancel live exams, and manage proctoring delivery policies.
         </p>
       </div>
 
@@ -161,7 +161,7 @@ export function AdminExamsPage() {
                       {exam.allowUnproctoredDev ? (
                         <Badge variant="warning">Dev Unproctored Enabled</Badge>
                       ) : (
-                        <Badge variant="outline">Phase 5 Proctoring Required</Badge>
+                        <Badge variant="outline">Proctoring Required</Badge>
                       )}
                     </div>
                     <CardTitle className="text-lg">{exam.title}</CardTitle>
