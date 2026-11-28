@@ -1083,7 +1083,7 @@ export function StudentExamTakingPage() {
               {isAutoSubmittedViolation ? (
                 <ShieldAlert className="h-6 w-6 text-destructive" />
               ) : (
-                <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+                <CheckCircle2 className="h-6 w-6 text-success" />
               )}
               Examination Finalized
             </CardTitle>
@@ -1096,8 +1096,8 @@ export function StudentExamTakingPage() {
               <div
                 className={`rounded-md border p-3 text-sm ${
                   isAutoSubmittedViolation
-                    ? "border-destructive/40 bg-destructive/10 text-destructive"
-                    : "border-emerald-500/30 bg-emerald-500/5 text-foreground"
+                    ? "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
+                    : "border-success-border bg-success-subtle text-success-foreground"
                 }`}
               >
                 {formatFinalizationReasonSummary(receipt.reason, strikeThreshold)}
@@ -1201,9 +1201,9 @@ export function StudentExamTakingPage() {
 
           <div className="flex flex-wrap items-center gap-3">
             {/* Network & Autosave Indicator */}
-            <div className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-xs">
               {isOnline ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+                <Wifi className="h-3.5 w-3.5 text-success" />
               ) : (
                 <WifiOff className="h-3.5 w-3.5 text-destructive" />
               )}
@@ -1233,12 +1233,12 @@ export function StudentExamTakingPage() {
 
             {/* Authoritative Server Countdown */}
             <div
-              className={`flex items-center gap-2 rounded-md border px-3 py-1.5 font-mono text-base font-semibold ${
+              className={`flex items-center gap-2 rounded-md border px-3 py-1.5 font-mono text-base font-semibold tabular-nums ${
                 remainingSeconds <= 60
-                  ? "border-destructive/50 bg-destructive/10 text-destructive"
+                  ? "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
                   : remainingSeconds <= 300
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : "border-border bg-muted/30"
+                    ? "border-warning-border bg-warning-subtle text-warning-foreground"
+                    : "border-border bg-muted/45 text-foreground"
               }`}
               aria-label="Time remaining"
             >
@@ -1266,7 +1266,7 @@ export function StudentExamTakingPage() {
         >
           <ShieldAlert
             className={`h-3.5 w-3.5 shrink-0 ${
-              violationCount > 0 || telemetryError ? "text-destructive" : "text-amber-600"
+              violationCount > 0 || telemetryError ? "text-destructive" : "text-warning"
             }`}
           />
           <span>{attempt.preflight.bannerLabel}</span>
@@ -1330,7 +1330,7 @@ export function StudentExamTakingPage() {
         )}
 
         {lockdownNotice && (
-          <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mt-2 rounded border border-warning-border bg-warning-subtle px-3 py-1.5 text-xs text-warning-foreground">
             {lockdownNotice}
           </div>
         )}
@@ -1378,13 +1378,13 @@ export function StudentExamTakingPage() {
                       disabled={interactionBlocked}
                       aria-label={`Jump to question ${idx + 1}`}
                       onClick={() => setCurrentIndex(idx)}
-                      className={`relative flex h-10 items-center justify-center rounded-md border text-sm font-medium transition-colors disabled:opacity-50 ${
+                      className={`relative flex h-10 cursor-pointer items-center justify-center rounded-md border font-mono text-sm font-medium transition-colors disabled:opacity-50 ${
                         isCurrent
-                          ? "border-primary bg-primary text-primary-foreground"
+                          ? "border-primary bg-primary text-primary-foreground ring-2 ring-primary/35"
                           : marked
-                            ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                            ? "border-champagne-border bg-champagne text-champagne-foreground"
                             : answered
-                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                              ? "border-success-border bg-success-subtle text-success-foreground"
                               : "border-border bg-background hover:bg-muted"
                       }`}
                     >
@@ -1399,11 +1399,11 @@ export function StudentExamTakingPage() {
 
               <div className="space-y-1 text-xs text-muted-foreground border-t pt-3">
                 <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/15" />
+                  <span className="h-3 w-3 rounded border border-success-border bg-success-subtle" />
                   Answered
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded border border-amber-500/60 bg-amber-500/15" />
+                  <span className="h-3 w-3 rounded border border-champagne-border bg-champagne" />
                   Marked for Review
                 </div>
                 <div className="flex items-center gap-2">
@@ -1439,7 +1439,7 @@ export function StudentExamTakingPage() {
                     type="button"
                     size="sm"
                     disabled={interactionBlocked}
-                    variant={currentAnswer?.markedForReview ? "default" : "outline"}
+                    variant={currentAnswer?.markedForReview ? "champagne" : "outline"}
                     onClick={() => handleToggleMarkForReview(currentQuestion.id)}
                   >
                     <Bookmark className="h-3.5 w-3.5" />
@@ -1450,7 +1450,7 @@ export function StudentExamTakingPage() {
 
               <CardContent className="space-y-6 pt-6">
                 <div
-                  className={`text-base font-medium leading-relaxed whitespace-pre-wrap ${
+                  className={`max-w-[72ch] text-[16px] md:text-[17px] font-medium leading-[1.65] whitespace-pre-wrap break-words ${
                     isProctoredActive && attempt.policy.restrictTextSelection ? "select-none" : ""
                   }`}
                 >
@@ -1579,21 +1579,21 @@ export function StudentExamTakingPage() {
           <div className="space-y-4 text-sm">
             <div className="grid grid-cols-3 gap-2 rounded-md border bg-muted/30 p-3 text-center">
               <div>
-                <div className="text-lg font-semibold text-emerald-600">{summary.answered}</div>
+                <div className="font-mono text-lg font-semibold text-success">{summary.answered}</div>
                 <div className="text-xs text-muted-foreground">Answered</div>
               </div>
               <div>
-                <div className="text-lg font-semibold text-amber-600">{summary.marked}</div>
+                <div className="font-mono text-lg font-semibold text-warning">{summary.marked}</div>
                 <div className="text-xs text-muted-foreground">Marked</div>
               </div>
               <div>
-                <div className="text-lg font-semibold">{summary.unanswered}</div>
+                <div className="font-mono text-lg font-semibold">{summary.unanswered}</div>
                 <div className="text-xs text-muted-foreground">Unanswered</div>
               </div>
             </div>
 
             {summary.unansweredRequired > 0 && (
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-subtle p-3 text-xs text-warning-foreground">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {summary.unansweredRequired} required question(s) are still unanswered.
@@ -1631,8 +1631,8 @@ export function StudentExamTakingPage() {
             <p className="text-xs font-bold uppercase tracking-wider text-destructive">
               INTEGRITY WARNING — STRIKE {warningModal?.strike} OF {warningModal?.threshold}
             </p>
-            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="h-5 w-5" />
+            <DialogTitle className="flex items-center gap-2 text-warning-foreground">
+              <AlertTriangle className="h-5 w-5 text-warning" />
               Proctoring Integrity Warning (Strike {warningModal?.strike} of {warningModal?.threshold})
             </DialogTitle>
             <DialogDescription>
@@ -1689,8 +1689,8 @@ export function StudentExamTakingPage() {
                 INTEGRITY WARNING — STRIKE {violationCount} OF {strikeThreshold}
               </p>
             )}
-            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
-              <PauseCircle className="h-5 w-5 shrink-0" />
+            <DialogTitle className="flex items-center gap-2 text-warning-foreground">
+              <PauseCircle className="h-5 w-5 shrink-0 text-warning" />
               {attempt.status === "PAUSED"
                 ? observedRecoveryEvent === "FULLSCREEN_EXIT" ||
                   (!media.state.fullscreenActive &&
@@ -1786,7 +1786,7 @@ export function StudentExamTakingPage() {
                     )}
                   </div>
                   {media.state.windowMaximizedOnly && !media.state.fullscreenActive && (
-                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    <p className="text-[11px] text-warning-foreground">
                       Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen.
                     </p>
                   )}
