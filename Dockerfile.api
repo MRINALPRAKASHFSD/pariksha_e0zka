@@ -1,0 +1,64 @@
+# syntax=docker/dockerfile:1
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+RUN apk add --no-cache openssl
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/api/package.json ./apps/api/
+COPY apps/web/package.json ./apps/web/
+
+RUN npm ci --ignore-scripts
+
+COPY tsconfig.base.json ./
+COPY packages/shared ./packages/shared
+COPY apps/api ./apps/api
+
+RUN npm run build -w @pariksha/shared \
+  && node apps/api/scripts/prisma-cli.mjs generate \
+  && npm run build -w @pariksha/api
+
+FROM node:22-alpine AS runner
+
+WORKDIR /app
+ENV NODE_ENV=production
+ENV PORT=4000
+ENV CLAMD_CONFIG_FILE=/etc/clamav/pariksha-clamd.conf
+
+RUN apk add --no-cache openssl clamav-clamdscan wget \
+  && mkdir -p /var/lib/pariksha/uploads /etc/clamav \
+  && chown -R node:node /var/lib/pariksha /app
+
+COPY --chown=node:node package.json package-lock.json ./
+COPY --chown=node:node packages/shared/package.json ./packages/shared/
+COPY --chown=node:node apps/api/package.json ./apps/api/
+COPY --chown=node:node apps/web/package.json ./apps/web/
+
+# Strictly install production API + shared runtime dependencies only.
+# --omit=dev --omit=optional eliminates prisma CLI, @prisma/config (deepmerge-ts/effect),
+# @prisma/engines, vitest, playwright, tsx, and frontend-only web dependencies.
+RUN npm ci --omit=dev --omit=optional \
+    --workspace=@pariksha/shared \
+    --workspace=@pariksha/api \
+    --include-workspace-root \
+    --ignore-scripts \
+  && npm cache clean --force
+
+# Copy only compiled application artifacts and generated Prisma Client (.prisma).
+# Never copy builder's node_modules/@prisma (which contains dev-only @prisma/config and engines).
+COPY --chown=node:node --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --chown=node:node --from=builder /app/apps/api/dist ./apps/api/dist
+COPY --chown=node:node --from=builder /app/node_modules/.prisma ./node_modules/.prisma
+COPY --chown=node:node docker/clamav/clamd-client.conf /etc/clamav/pariksha-clamd.conf
+COPY --chown=node:node docker/clamav/scan-upload.sh /usr/local/bin/pariksha-clamscan
+RUN chmod 644 /etc/clamav/pariksha-clamd.conf \
+  && chmod 755 /usr/local/bin/pariksha-clamscan
+
+USER node
+EXPOSE 4000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=15s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:4000/api/v1/health/live || exit 1
+
+CMD ["node", "apps/api/dist/server.js"]

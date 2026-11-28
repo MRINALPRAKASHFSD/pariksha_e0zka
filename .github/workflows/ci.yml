@@ -8,7 +8,7 @@ on:
 
 jobs:
   verify:
-    name: Typecheck, Lint, Build & Integration Suite
+    name: Typecheck, Lint, Build & Isolated Postgres Suite
     runs-on: ubuntu-latest
 
     services:
@@ -54,11 +54,24 @@ jobs:
           npm run db:generate
           npm run db:migrate:deploy
 
-      - name: Run typecheck, lint, and build
+      - name: Run typecheck, lint, and production build
         run: |
           npm run typecheck
           npm run lint
           npm run build
 
-      - name: Run unit and integration tests
+      - name: Audit production dependencies vs dev dependencies
+        run: |
+          echo "=== Runtime dependencies audit (--omit=dev --omit=optional) ==="
+          npm audit --omit=dev --omit=optional
+          echo "=== Full workspace audit summary ==="
+          npm audit || true
+
+      - name: Run Vitest unit and integration suites
         run: npm run test
+
+      - name: Install Playwright browsers (Chromium & WebKit)
+        run: npm exec -w @pariksha/web -- playwright install --with-deps chromium webkit
+
+      - name: Run Playwright E2E suites
+        run: npm run test:e2e -w @pariksha/web
