@@ -3,55 +3,135 @@
 @tailwind utilities;
 
 @layer base {
+  /* === LAYER 1 & 2: PARIKSHA ENTERPRISE SEMANTIC TOKENS (LIGHT — WARM IVORY & GRAPHITE) === */
   :root {
-    --background: 210 20% 98%;
-    --foreground: 222 47% 11%;
-    --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222 47% 11%;
-    --primary: 224 72% 43%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 214 28% 94%;
-    --secondary-foreground: 222 47% 11%;
-    --muted: 214 28% 95%;
-    --muted-foreground: 215 18% 42%;
-    --accent: 214 32% 93%;
-    --accent-foreground: 222 47% 11%;
-    --destructive: 0 72% 48%;
-    --destructive-foreground: 210 40% 98%;
-    --success: 158 64% 32%;
-    --warning: 38 92% 42%;
-    --info: 217 85% 48%;
-    --border: 214 22% 87%;
-    --input: 214 22% 84%;
-    --ring: 224 72% 43%;
-    --radius: 0.5rem;
+    color-scheme: light;
+
+    --background: 45 30.8% 94.9%;
+    --foreground: 156 9.4% 10.4%;
+
+    --card: 45 40.0% 98.0%;
+    --card-foreground: 156 9.4% 10.4%;
+
+    --popover: 45 40.0% 98.0%;
+    --popover-foreground: 156 9.4% 10.4%;
+
+    --primary: 159.6 48.3% 22.7%;
+    --primary-hover: 159.6 50.5% 18.2%;
+    --primary-foreground: 140 23.1% 97.5%;
+
+    --secondary: 142.5 14.3% 89.0%;
+    --secondary-foreground: 156.9 18.8% 13.5%;
+
+    --muted: 45 25.0% 90.6%;
+    --muted-foreground: 155 7.4% 31.8%;
+
+    --accent: 142.5 14.3% 89.0%;
+    --accent-foreground: 156.9 18.8% 13.5%;
+
+    --champagne: 40.6 49.2% 87.6%;
+    --champagne-foreground: 38.1 52.1% 23.7%;
+    --champagne-border: 39.6 46.7% 76.1%;
+
+    --success: 158.9 53.3% 21.0%;
+    --success-subtle: 155 27.3% 91.4%;
+    --success-foreground: 158.9 53.3% 21.0%;
+    --success-border: 155 26.0% 78.0%;
+
+    --warning: 38.1 52.1% 23.7%;
+    --warning-subtle: 40.6 49.2% 87.6%;
+    --warning-foreground: 38.1 52.1% 23.7%;
+    --warning-border: 39.6 46.7% 76.1%;
+
+    --destructive: 2.1 57.2% 39.4%;
+    --destructive-foreground: 12 45.5% 97.8%;
+    --destructive-subtle: 4.0 48.4% 93.9%;
+    --destructive-subtle-foreground: 2.3 61.7% 32.7%;
+    --destructive-border: 3.0 42.0% 82.0%;
+
+    --info: 190.4 42.6% 23.9%;
+    --info-subtle: 189.2 31.7% 92.0%;
+    --info-foreground: 190.4 42.6% 23.9%;
+    --info-border: 189.0 25.0% 79.0%;
+
+    --border: 43.6 20.8% 83.3%;
+    --input: 144 4.2% 53.3%;
+    --ring: 159.6 48.3% 22.7%;
+
+    --chart-1: 159.6 48.3% 22.7%;
+    --chart-2: 154.3 14.6% 37.6%;
+    --chart-3: 37.9 43.7% 39.0%;
+    --chart-4: 156.0 7.9% 24.7%;
+    --chart-5: 2.1 57.2% 39.4%;
+
+    --radius: 8px;
+    --shadow-card: 0 1px 2px 0 rgb(18 22 21 / 0.04);
+    --shadow-overlay: 0 12px 32px -8px rgb(18 22 21 / 0.14);
   }
 
+  /* === DARK THEME (INDEPENDENTLY ENGINEERED OBSIDIAN GRAPHITE & SAGE) === */
   .dark {
-    --background: 222 44% 7%;
-    --foreground: 210 35% 95%;
-    --card: 222 39% 10%;
-    --card-foreground: 210 35% 95%;
-    --popover: 222 39% 10%;
-    --popover-foreground: 210 35% 95%;
-    --primary: 220 82% 60%;
-    --primary-foreground: 222 47% 7%;
-    --secondary: 217 30% 16%;
-    --secondary-foreground: 210 35% 95%;
-    --muted: 217 30% 15%;
-    --muted-foreground: 215 20% 66%;
-    --accent: 217 30% 18%;
-    --accent-foreground: 210 35% 95%;
-    --destructive: 0 68% 52%;
-    --destructive-foreground: 210 40% 98%;
-    --success: 158 58% 44%;
-    --warning: 38 92% 54%;
-    --info: 217 88% 62%;
-    --border: 217 28% 19%;
-    --input: 217 28% 22%;
-    --ring: 220 82% 60%;
+    color-scheme: dark;
+
+    --background: 165 10.0% 7.8%;
+    --foreground: 43.6 22.4% 90.4%;
+
+    --card: 156 9.4% 10.4%;
+    --card-foreground: 43.6 22.4% 90.4%;
+
+    --popover: 154.3 10.1% 13.5%;
+    --popover-foreground: 43.6 22.4% 90.4%;
+
+    --primary: 158.8 32.3% 49.8%;
+    --primary-hover: 158.3 35.1% 55.3%;
+    --primary-foreground: 157.5 25.0% 6.3%;
+
+    --secondary: 156 12.2% 16.1%;
+    --secondary-foreground: 142.5 12.9% 87.8%;
+
+    --muted: 157.5 10.8% 14.5%;
+    --muted-foreground: 147.7 7.2% 64.5%;
+
+    --accent: 156 12.2% 16.1%;
+    --accent-foreground: 43.6 22.4% 90.4%;
+
+    --champagne: 38.8 25.4% 13.1%;
+    --champagne-foreground: 39.2 52.2% 72.9%;
+    --champagne-border: 38.8 34.7% 24.0%;
+
+    --success: 156.8 40.1% 63.3%;
+    --success-subtle: 156.7 28.1% 12.5%;
+    --success-foreground: 156.8 40.1% 63.3%;
+    --success-border: 156.5 28.0% 22.0%;
+
+    --warning: 39.2 52.2% 72.9%;
+    --warning-subtle: 38.8 25.4% 13.1%;
+    --warning-foreground: 39.2 52.2% 72.9%;
+    --warning-border: 38.8 34.7% 24.0%;
+
+    --destructive: 2.1 52.7% 43.1%;
+    --destructive-foreground: 12 45.5% 97.8%;
+    --destructive-subtle: 3.0 27.8% 14.1%;
+    --destructive-subtle-foreground: 3.0 67.8% 76.9%;
+    --destructive-border: 3.0 32.0% 25.0%;
+
+    --info: 189.8 36.5% 67.3%;
+    --info-subtle: 190.0 27.3% 12.9%;
+    --info-foreground: 189.8 36.5% 67.3%;
+    --info-border: 190.0 28.0% 23.0%;
+
+    --border: 153.3 10.5% 16.7%;
+    --input: 152 7.2% 40.6%;
+    --ring: 158.8 32.3% 49.8%;
+
+    --chart-1: 158.8 32.3% 49.8%;
+    --chart-2: 152.5 11.5% 59.2%;
+    --chart-3: 39.2 40.5% 63.7%;
+    --chart-4: 49.1 7.1% 69.6%;
+    --chart-5: 2.7 57.3% 62.4%;
+
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.28);
+    --shadow-overlay: 0 16px 40px -8px rgb(0 0 0 / 0.55);
   }
 
   * {
@@ -75,9 +155,42 @@
     }
   }
 
+  html[data-motion="reduce"] {
+    scroll-behavior: auto;
+  }
+
+  html[data-motion="reduce"] *,
+  html[data-motion="reduce"] *::before,
+  html[data-motion="reduce"] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
   body {
     @apply bg-background text-foreground font-sans;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    text-rendering: optimizeLegibility;
+  }
+
+  h1,
+  h2 {
+    @apply font-display;
+  }
+
+  .font-mono {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Workspace Density Controls (Non-Exam Console Views) */
+  html[data-density="compact"] [data-slot="table-cell"] {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+
+  html[data-density="compact"] [data-slot="table-head"] {
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
 
   :focus-visible {

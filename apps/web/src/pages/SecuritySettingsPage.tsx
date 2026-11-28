@@ -1,8 +1,9 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Eye, EyeOff, KeyRound, Loader2 } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Loader2, Monitor, Moon, Sun } from "lucide-react";
 import { changePasswordSchema } from "@pariksha/shared";
 import { useAuth } from "@/context/auth-context";
+import { useTheme, type ThemeMode, type WorkspaceDensity } from "@/context/theme-context";
 import { useToast } from "@/context/toast-context";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +14,16 @@ import { Label } from "@/components/ui/label";
 
 export function SecuritySettingsPage() {
   const { user, clearAuthForReauth } = useAuth();
+  const {
+    themeMode,
+    setThemeMode,
+    density,
+    setDensity,
+    reducedMotion,
+    setReducedMotion,
+    sidebarCollapsed,
+    setSidebarCollapsed,
+  } = useTheme();
   const { pushToast } = useToast();
   const navigate = useNavigate();
 
@@ -74,7 +85,7 @@ export function SecuritySettingsPage() {
       {user?.mustChangePassword && (
         <div
           role="alert"
-          className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200"
+          className="rounded-md border border-warning-border bg-warning-subtle p-3 text-sm text-warning-foreground"
         >
           You signed in with a temporary password. You must set a new permanent password before
           accessing your workspace.
@@ -106,6 +117,83 @@ export function SecuritySettingsPage() {
               <Badge variant="success" className="mt-0.5">
                 {user.status}
               </Badge>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {!user?.mustChangePassword && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Appearance &amp; Workspace Preferences</CardTitle>
+            <CardDescription>
+              Customize visual theme, workspace density, and motion behavior. Only non-sensitive visual preferences are stored locally; credentials, session tokens, and examination records are never written to browser storage.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4 text-sm">
+            <div className="space-y-1.5">
+              <Label>Theme Preference</Label>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    ["light", "Light (Warm Ivory)", Sun],
+                    ["dark", "Dark (Graphite)", Moon],
+                    ["system", "System Default", Monitor],
+                  ] as Array<[ThemeMode, string, typeof Sun]>
+                ).map(([mode, label, Icon]) => (
+                  <Button
+                    key={mode}
+                    type="button"
+                    size="sm"
+                    variant={themeMode === mode ? "default" : "outline"}
+                    onClick={() => setThemeMode(mode)}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="truncate">{label}</span>
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Workspace Table Density</Label>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    ["comfortable", "Comfortable"],
+                    ["compact", "Compact"],
+                  ] as Array<[WorkspaceDensity, string]>
+                ).map(([mode, label]) => (
+                  <Button
+                    key={mode}
+                    type="button"
+                    size="sm"
+                    variant={density === mode ? "default" : "outline"}
+                    onClick={() => setDensity(mode)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3 pt-1 sm:grid-cols-2 text-xs">
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border px-3 py-2">
+                <span>Prefer reduced motion</span>
+                <input
+                  type="checkbox"
+                  checked={reducedMotion}
+                  onChange={(e) => setReducedMotion(e.target.checked)}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between rounded-md border border-border px-3 py-2">
+                <span>Collapse navigation sidebar</span>
+                <input
+                  type="checkbox"
+                  checked={sidebarCollapsed}
+                  onChange={(e) => setSidebarCollapsed(e.target.checked)}
+                />
+              </label>
             </div>
           </CardContent>
         </Card>

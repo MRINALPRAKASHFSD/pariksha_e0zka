@@ -21,26 +21,20 @@ export function ParikshaLogo({
       aria-hidden="true"
       className={cn(iconDimensions, "shrink-0")}
     >
-      <rect
-        width="32"
-        height="32"
-        rx="7"
-        className="fill-primary"
-      />
+      <rect width="32" height="32" rx="7" className="fill-primary" />
       <path
         d="M8.5 7.5H17.5C21.366 7.5 24 9.96243 24 13.5C24 17.0376 21.366 19.5 17.5 19.5H12.5V24.5H8.5V7.5Z"
         className="stroke-primary-foreground"
-        strokeWidth="2.4"
+        strokeWidth="2.35"
         strokeLinejoin="round"
       />
       <path
         d="M12.5 11.25V15.75H17.2C18.95 15.75 20.1 14.88 20.1 13.5C20.1 12.12 18.95 11.25 17.2 11.25H12.5Z"
-        fill="#60A5FA"
-        fillOpacity="0.85"
+        className="fill-primary-foreground/25"
       />
       <path
         d="M17.5 22L20 24.5L25 19.5"
-        stroke="#34D399"
+        className="stroke-champagne-border dark:stroke-primary-foreground"
         strokeWidth="2.2"
         strokeLinecap="round"
         strokeLinejoin="round"
@@ -58,7 +52,7 @@ export function ParikshaLogo({
       <span className="flex flex-col leading-none">
         <span
           className={cn(
-            "font-semibold tracking-tight text-foreground",
+            "font-display font-semibold tracking-tight text-foreground",
             size === "lg" ? "text-lg" : "text-sm",
           )}
         >

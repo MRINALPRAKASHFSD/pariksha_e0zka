@@ -476,6 +476,14 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
           );
         } else {
           stopStreamTracks(entry.cameraStream);
+          cameraInterruptedStreamRef.current = entry.cameraStream.id;
+          setState((prev) => ({
+            ...prev,
+            cameraActive: false,
+            cameraStatus: "DENIED",
+            lastError: "Camera track ended during monitored session.",
+          }));
+          callbacksRef.current.onCameraInterrupted?.("Camera video track ended unexpectedly.");
         }
       }
 
@@ -505,6 +513,17 @@ export function useProctoringMedia(options: UseProctoringMediaOptions) {
           );
         } else {
           stopStreamTracks(entry.screenStream);
+          screenInterruptedStreamRef.current = entry.screenStream.id;
+          setState((prev) => ({
+            ...prev,
+            screenShareActive: false,
+            screenStatus: "DENIED",
+            screenStream: null,
+            lastError: "Screen sharing stopped during the examination.",
+          }));
+          callbacksRef.current.onScreenShareInterrupted?.(
+            "Screen share track stopped by user or system.",
+          );
         }
       }
 

@@ -13,8 +13,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     }, 4000);
   }, []);
 
+  const clearToasts = useCallback(() => {
+    setToasts([]);
+  }, []);
+
   return (
-    <ToastContext.Provider value={{ pushToast }}>
+    <ToastContext.Provider value={{ pushToast, clearToasts }}>
       {children}
       <div
         aria-live="polite"

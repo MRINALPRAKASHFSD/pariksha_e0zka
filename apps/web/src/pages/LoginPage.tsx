@@ -113,7 +113,7 @@ export function LoginPage() {
             </span>
           </div>
           <div className="flex items-start gap-2">
-            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
             <span>
               Passwords are never cached in browser localStorage or sessionStorage.
             </span>
@@ -122,7 +122,7 @@ export function LoginPage() {
         <p className="text-xs text-muted-foreground">
           Accounts are provisioned by institutional administrators. Need help? Contact your exam
           office or review{" "}
-          <Link to="/security" className="text-primary hover:underline">
+          <Link to="/security" className="font-medium text-primary underline underline-offset-4">
             proctoring &amp; browser limits
           </Link>
           .

@@ -88,7 +88,7 @@ export function LandingOverviewPage() {
                 },
               ].map((item) => (
                 <div key={item.title} className="flex items-start gap-2.5 py-3">
-                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
                   <div>
                     <p className="font-medium text-foreground">{item.title}</p>
                     <p className="text-xs text-muted-foreground">{item.detail}</p>
@@ -224,7 +224,7 @@ export function LandingOverviewPage() {
                 Internal system diagnostics and PostgreSQL health telemetry are restricted to
                 authenticated administrators.
               </span>
-              <Link to="/security" className="font-medium text-primary hover:underline">
+              <Link to="/security" className="font-medium text-primary underline underline-offset-4">
                 Read full security limitations &rarr;
               </Link>
             </div>
