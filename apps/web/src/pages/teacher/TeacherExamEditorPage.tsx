@@ -8,11 +8,13 @@ import {
   Copy,
   Download,
   Eye,
+  EyeOff,
   FileUp,
   GripVertical,
   Lock,
   Plus,
   Send,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -51,6 +53,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextualOnboarding } from "@/components/ContextualOnboarding";
 import { ExamGradingWorkspace } from "@/components/ExamGradingWorkspace";
 import { ExamAnalyticsPanel } from "@/components/ExamAnalyticsPanel";
 
@@ -130,6 +133,8 @@ export function TeacherExamEditorPage() {
   const [qOptions, setQOptions] = useState<OptionDraft[]>(defaultOptionsForType(QuestionType.MULTIPLE_CHOICE));
   const [savingQuestion, setSavingQuestion] = useState(false);
   const [draggedQuestionId, setDraggedQuestionId] = useState<string | null>(null);
+  const [livePreviewVisible, setLivePreviewVisible] = useState<boolean>(false);
+  const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
 
   // Import state
   const [importFormat, setImportFormat] = useState<"csv" | "json">("csv");
@@ -748,347 +753,693 @@ export function TeacherExamEditorPage() {
         </Card>
       )}
 
-      {tab === "questions" && (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-3 lg:col-span-7">
-            <h2 className="text-lg font-semibold">
-              Questions ({exam.questions.length}) · Total {exam.totalMarks} marks
-            </h2>
-            {exam.questions.length === 0 ? (
-              <Card>
-                <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                  No questions added yet. Create a question using the builder panel or import from CSV/JSON.
-                </CardContent>
-              </Card>
-            ) : (
-              exam.questions.map((q, idx) => (
-                <Card
-                  key={q.id}
-                  draggable={isEditable}
-                  onDragStart={() => setDraggedQuestionId(q.id)}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={() => {
-                    if (!isEditable || !draggedQuestionId || draggedQuestionId === q.id) return;
-                    const ids = exam.questions.map((item) => item.id);
-                    const fromIdx = ids.indexOf(draggedQuestionId);
-                    const toIdx = ids.indexOf(q.id);
-                    if (fromIdx < 0 || toIdx < 0) return;
-                    ids.splice(fromIdx, 1);
-                    ids.splice(toIdx, 0, draggedQuestionId);
-                    setDraggedQuestionId(null);
-                    void handleReorder(ids);
-                  }}
-                >
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isEditable && (
-                          <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
-                        )}
-                        <Badge variant="outline">Q{q.orderIndex}</Badge>
-                        <Badge variant="default">{formatQuestionTypeLabel(q.type)}</Badge>
-                        <Badge variant="outline">+{q.marks}m</Badge>
-                        {q.negativeMarks > 0 && (
-                          <Badge variant="warning">-{q.negativeMarks}m</Badge>
-                        )}
-                        {q.isRequired && <Badge variant="outline">Required</Badge>}
-                      </div>
+      {tab === "questions" && (() => {
+        const objectiveCount = exam.questions.filter((q) => !isSubjectiveQuestionType(q.type)).length;
+        const subjectiveCount = exam.questions.length - objectiveCount;
+        const objectiveMarks = exam.questions
+          .filter((q) => !isSubjectiveQuestionType(q.type))
+          .reduce((acc, q) => acc + q.marks, 0);
+        const subjectiveMarks = exam.questions
+          .filter((q) => isSubjectiveQuestionType(q.type))
+          .reduce((acc, q) => acc + q.marks, 0);
+        const hasDraftInput =
+          Boolean(editingQuestionId) ||
+          qPrompt.trim().length > 0 ||
+          qOptions.some((o) => o.text.trim().length > 0 && qType !== QuestionType.TRUE_FALSE);
 
-                      {isEditable && (
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Move question ${q.orderIndex} up`}
-                            disabled={idx === 0}
-                            onClick={() => handleMoveQuestion(idx, -1)}
-                          >
-                            <ArrowUp className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Move question ${q.orderIndex} down`}
-                            disabled={idx === exam.questions.length - 1}
-                            onClick={() => handleMoveQuestion(idx, 1)}
-                          >
-                            <ArrowDown className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => handleLoadQuestionForEdit(q)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Duplicate question ${q.orderIndex}`}
-                            onClick={() => void handleDuplicateQuestion(q.id)}
-                          >
-                            <Copy className="h-3.5 w-3.5" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Delete question ${q.orderIndex}`}
-                            onClick={() => void handleDeleteQuestion(q.id)}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        </div>
+        const validationNotices: string[] = [];
+        if (exam.questions.length === 0) {
+          validationNotices.push("Add at least 1 question before submitting this draft for administrative approval.");
+        }
+        if (exam.questions.length > 0 && exam.passingMarks > exam.totalMarks) {
+          validationNotices.push(
+            `Passing threshold (${exam.passingMarks}) exceeds total allocated marks (${exam.totalMarks}).`,
+          );
+        }
+        if (
+          hasDraftInput &&
+          !isSubjectiveQuestionType(qType) &&
+          !qOptions.some((o) => o.isCorrect)
+        ) {
+          validationNotices.push("Select at least one correct option for the drafted objective question.");
+        }
+
+        const previewSourceQuestion = hasDraftInput
+          ? {
+              orderLabel: editingQuestionId
+                ? `Q${exam.questions.find((q) => q.id === editingQuestionId)?.orderIndex ?? 1} (Draft Edit)`
+                : `Q${exam.questions.length + 1} (Unsaved Draft)`,
+              type: qType,
+              prompt: qPrompt.trim() || "Type your question statement to preview candidate layout...",
+              marks: Number(qMarks) || 0,
+              negativeMarks: Number(qNegativeMarks) || 0,
+              isRequired: qRequired,
+              options: isSubjectiveQuestionType(qType)
+                ? []
+                : qOptions.map((o, idx) => ({
+                    id: `draft-opt-${idx}`,
+                    label: String.fromCharCode(65 + idx),
+                    text: o.text.trim() || `Option ${String.fromCharCode(65 + idx)}`,
+                    isCorrect: o.isCorrect,
+                  })),
+            }
+          : (() => {
+              const target =
+                exam.questions.find((q) => q.id === focusedQuestionId) ?? exam.questions[0];
+              if (!target) return null;
+              return {
+                orderLabel: `Question ${target.orderIndex}`,
+                type: target.type,
+                prompt: target.prompt,
+                marks: target.marks,
+                negativeMarks: target.negativeMarks,
+                isRequired: target.isRequired,
+                options: target.options.map((o) => ({
+                  id: o.id,
+                  label: o.label,
+                  text: o.text,
+                  isCorrect: o.isCorrect,
+                })),
+              };
+            })();
+
+        return (
+          <div className="space-y-5">
+            {isEditable && (
+              <ContextualOnboarding
+                guideId="teacher-exams"
+                badgeLabel="Authoring Studio"
+                title="Structured Examination Authoring Workflow"
+                description="Draft multi-type questions with live candidate preview, verify marks allocation, or import CSV/JSON batches before submitting for institutional approval."
+                steps={[
+                  {
+                    title: "Draft or Import Questions",
+                    detail: "Combine objective auto-graded items and subjective rubric questions.",
+                  },
+                  {
+                    title: "Inspect Live Candidate Preview",
+                    detail: "Verify typography, option clarity, and negative-mark notices side by side.",
+                  },
+                  {
+                    title: "Submit for Approval",
+                    detail: "Once submitted, versions lock immutably so active examinees receive identical snapshots.",
+                  },
+                ]}
+              />
+            )}
+
+            {/* Studio Status, Marks Allocation & Validation Strip */}
+            <Card>
+              <CardContent className="flex flex-col justify-between gap-3 pt-4 md:flex-row md:items-center">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <Badge variant={isEditable ? (hasDraftInput ? "champagne" : "success") : "outline"}>
+                    {!isEditable
+                      ? `Read-Only (${exam.status} · v${exam.version})`
+                      : hasDraftInput
+                        ? "Draft Editor Active (Unsaved Form Input)"
+                        : `Draft Synced · v${exam.version}`}
+                  </Badge>
+                  <Badge variant="outline" className="font-mono">
+                    Objective: {objectiveCount} ({objectiveMarks}m)
+                  </Badge>
+                  <Badge variant="outline" className="font-mono">
+                    Subjective: {subjectiveCount} ({subjectiveMarks}m)
+                  </Badge>
+                  <Badge variant="default" className="font-mono">
+                    Allocated: {exam.totalMarks}m · Pass: {exam.passingMarks}m
+                  </Badge>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setTab("import")}
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    Import CSV/JSON
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setLivePreviewVisible((prev) => !prev)}
+                  >
+                    {livePreviewVisible ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        Hide Live Preview
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        Show Live Preview
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </CardContent>
+              {validationNotices.length > 0 && (
+                <div className="border-t border-warning-border bg-warning-subtle px-5 py-2.5 text-xs text-warning-foreground">
+                  <ul className="list-disc space-y-0.5 pl-4">
+                    {validationNotices.map((msg) => (
+                      <li key={msg}>{msg}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Card>
+
+            {/* 3-Pane Split Examination Authoring Studio */}
+            <div className="grid gap-5 lg:grid-cols-12">
+              {/* Left Pane: Question Navigator */}
+              <div className="lg:col-span-3 space-y-3">
+                <Card className="lg:sticky lg:top-20">
+                  <CardHeader className="pb-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <CardTitle className="text-sm">Question Navigator</CardTitle>
+                      {isEditable && editingQuestionId && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          onClick={() => resetQuestionForm()}
+                        >
+                          <Plus className="h-3 w-3" />
+                          New
+                        </Button>
                       )}
                     </div>
+                    <CardDescription className="text-xs">
+                      Select an item to inspect or edit; reorder draft sequence directly.
+                    </CardDescription>
                   </CardHeader>
-                  <CardContent className="space-y-2 text-sm">
-                    <p className="font-medium whitespace-pre-wrap">{q.prompt}</p>
-                    {q.options.length > 0 && (
-                      <ul className="space-y-1">
-                        {q.options.map((opt) => (
-                          <li
-                            key={opt.id}
-                            className={`flex items-center gap-2 rounded border px-2.5 py-1.5 text-xs ${
-                              opt.isCorrect
-                                ? "border-emerald-500/40 bg-emerald-500/10 font-medium"
-                                : "border-border"
+                  <CardContent className="space-y-1.5 max-h-[28rem] overflow-y-auto">
+                    {exam.questions.length === 0 ? (
+                      <p className="py-4 text-center text-xs text-muted-foreground">
+                        Question map populates as you add items.
+                      </p>
+                    ) : (
+                      exam.questions.map((q) => {
+                        const selected =
+                          editingQuestionId === q.id ||
+                          (!editingQuestionId && focusedQuestionId === q.id);
+                        return (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => {
+                              setFocusedQuestionId(q.id);
+                              if (isEditable) {
+                                handleLoadQuestionForEdit(q);
+                              }
+                            }}
+                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${
+                              selected
+                                ? "border-primary bg-primary/10 text-foreground"
+                                : "border-border bg-background/60 hover:bg-muted/50"
                             }`}
                           >
-                            <span className="font-semibold">{opt.label}.</span>
-                            <span className="flex-1">{opt.text}</span>
-                            {opt.isCorrect && (
-                              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {q.explanation && (
-                      <p className="text-xs text-muted-foreground">
-                        <strong>Explanation:</strong> {q.explanation}
-                      </p>
+                            <span className="min-w-0">
+                              <span className="font-mono font-semibold text-primary">
+                                Q{q.orderIndex}
+                                {q.isRequired ? "*" : ""}
+                              </span>{" "}
+                              <span className="truncate font-medium">
+                                {q.prompt.slice(0, 28)}
+                                {q.prompt.length > 28 ? "..." : ""}
+                              </span>
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                              +{q.marks}m
+                            </span>
+                          </button>
+                        );
+                      })
                     )}
                   </CardContent>
                 </Card>
-              ))
-            )}
-          </div>
+              </div>
 
-          <div className="lg:col-span-5">
-            <Card className="sticky top-4">
-              <CardHeader>
-                <CardTitle>
-                  {editingQuestionId ? "Edit Question" : "Add Question"}
-                </CardTitle>
-                <CardDescription>
-                  Server validates answer keys and recalculates total exam marks automatically.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {!isEditable ? (
-                  <p className="text-sm text-muted-foreground">
-                    Question creation and editing are locked because the exam is no longer an editable draft.
-                  </p>
-                ) : (
-                  <form onSubmit={(e) => void handleSaveQuestion(e)} className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="q-type">Question Type</Label>
-                      <select
-                        id="q-type"
-                        className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                        value={qType}
-                        onChange={(e) => {
-                          const next = e.target.value as QuestionType;
-                          setQType(next);
-                          if (next === QuestionType.TRUE_FALSE) {
-                            setQOptions(defaultOptionsForType(QuestionType.TRUE_FALSE));
-                          } else if (isSubjectiveQuestionType(next)) {
-                            setQOptions([]);
-                          } else if (qOptions.length < 2) {
-                            setQOptions(defaultOptionsForType(next));
-                          } else if (next === QuestionType.MULTIPLE_CHOICE) {
-                            let seenCorrect = false;
-                            setQOptions(
-                              qOptions.map((o) => {
-                                if (o.isCorrect && !seenCorrect) {
-                                  seenCorrect = true;
-                                  return o;
-                                }
-                                return { ...o, isCorrect: false };
-                              }),
-                            );
-                          }
-                        }}
-                      >
-                        <option value={QuestionType.MULTIPLE_CHOICE}>Multiple Choice (Single Correct)</option>
-                        <option value={QuestionType.MULTIPLE_SELECT}>Multiple Select (Multi-Correct)</option>
-                        <option value={QuestionType.TRUE_FALSE}>True / False</option>
-                        <option value={QuestionType.SUBJECTIVE_SHORT}>Subjective Short Answer</option>
-                        <option value={QuestionType.SUBJECTIVE_LONG}>Subjective Long Answer</option>
-                      </select>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label htmlFor="q-prompt">Question Prompt</Label>
-                      <textarea
-                        id="q-prompt"
-                        rows={3}
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        value={qPrompt}
-                        onChange={(e) => setQPrompt(e.target.value)}
-                        placeholder="Enter question statement..."
-                        required
-                      />
-                    </div>
-
-                    <div className="grid gap-3 grid-cols-2">
-                      <div className="space-y-1.5">
-                        <Label htmlFor="q-marks">Marks</Label>
-                        <Input
-                          id="q-marks"
-                          type="number"
-                          step="0.5"
-                          min="0.5"
-                          value={qMarks}
-                          onChange={(e) => setQMarks(e.target.value)}
-                          required
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <Label htmlFor="q-neg-marks">Negative Marks</Label>
-                        <Input
-                          id="q-neg-marks"
-                          type="number"
-                          step="0.25"
-                          min="0"
-                          value={qNegativeMarks}
-                          onChange={(e) => setQNegativeMarks(e.target.value)}
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <label className="flex items-center gap-2 text-sm">
-                      <input
-                        type="checkbox"
-                        checked={qRequired}
-                        onChange={(e) => setQRequired(e.target.checked)}
-                      />
-                      Mark question as required
-                    </label>
-
-                    {!isSubjectiveQuestionType(qType) && (
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between">
-                          <Label>
-                            Options ({qType === QuestionType.MULTIPLE_SELECT ? "Check all correct" : "Select one correct"})
-                          </Label>
-                          {qType !== QuestionType.TRUE_FALSE && qOptions.length < 10 && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() =>
-                                setQOptions((prev) => [...prev, { text: "", isCorrect: false }])
+              {/* Center Pane: Editor + Question Bank */}
+              <div
+                className={`space-y-4 ${
+                  livePreviewVisible ? "lg:col-span-5" : "lg:col-span-9"
+                }`}
+              >
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center gap-2 text-base">
+                      <Sparkles className="h-4 w-4 text-primary" />
+                      {editingQuestionId ? "Edit Question" : "Add Question"}
+                    </CardTitle>
+                    <CardDescription>
+                      Server validates answer keys and recalculates total exam marks automatically.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {!isEditable ? (
+                      <p className="text-sm text-muted-foreground">
+                        Question creation and editing are locked because this examination version (v{exam.version}) is immutable in <strong>{exam.status}</strong> status.
+                      </p>
+                    ) : (
+                      <form onSubmit={(e) => void handleSaveQuestion(e)} className="space-y-4">
+                        <div className="space-y-1.5">
+                          <Label htmlFor="q-type">Question Type</Label>
+                          <select
+                            id="q-type"
+                            className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+                            value={qType}
+                            onChange={(e) => {
+                              const next = e.target.value as QuestionType;
+                              setQType(next);
+                              if (next === QuestionType.TRUE_FALSE) {
+                                setQOptions(defaultOptionsForType(QuestionType.TRUE_FALSE));
+                              } else if (isSubjectiveQuestionType(next)) {
+                                setQOptions([]);
+                              } else if (qOptions.length < 2) {
+                                setQOptions(defaultOptionsForType(next));
+                              } else if (next === QuestionType.MULTIPLE_CHOICE) {
+                                let seenCorrect = false;
+                                setQOptions(
+                                  qOptions.map((o) => {
+                                    if (o.isCorrect && !seenCorrect) {
+                                      seenCorrect = true;
+                                      return o;
+                                    }
+                                    return { ...o, isCorrect: false };
+                                  }),
+                                );
                               }
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              Option
-                            </Button>
-                          )}
+                            }}
+                          >
+                            <option value={QuestionType.MULTIPLE_CHOICE}>
+                              Multiple Choice (Single Correct)
+                            </option>
+                            <option value={QuestionType.MULTIPLE_SELECT}>
+                              Multiple Select (Multi-Correct)
+                            </option>
+                            <option value={QuestionType.TRUE_FALSE}>True / False</option>
+                            <option value={QuestionType.SUBJECTIVE_SHORT}>
+                              Subjective Short Answer
+                            </option>
+                            <option value={QuestionType.SUBJECTIVE_LONG}>
+                              Subjective Long Answer
+                            </option>
+                          </select>
                         </div>
 
-                        <div className="space-y-2">
-                          {qOptions.map((opt, idx) => (
-                            <div key={idx} className="flex items-center gap-2">
-                              <input
-                                type={qType === QuestionType.MULTIPLE_SELECT ? "checkbox" : "radio"}
-                                name="correct-option-group"
-                                aria-label={`Mark option ${String.fromCharCode(65 + idx)} correct`}
-                                checked={opt.isCorrect}
-                                onChange={(e) => {
-                                  const checked = e.target.checked;
-                                  setQOptions((prev) =>
-                                    prev.map((item, i) => {
-                                      if (qType === QuestionType.MULTIPLE_SELECT) {
-                                        return i === idx ? { ...item, isCorrect: checked } : item;
-                                      }
-                                      return { ...item, isCorrect: i === idx };
-                                    }),
-                                  );
-                                }}
-                              />
-                              <span className="w-5 text-xs font-semibold">
-                                {String.fromCharCode(65 + idx)}
-                              </span>
-                              <Input
-                                value={opt.text}
-                                readOnly={qType === QuestionType.TRUE_FALSE}
-                                placeholder={`Option ${String.fromCharCode(65 + idx)}`}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setQOptions((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, text: val } : item)),
-                                  );
-                                }}
-                                required
-                              />
-                              {qType !== QuestionType.TRUE_FALSE && qOptions.length > 2 && (
+                        <div className="space-y-1.5">
+                          <Label htmlFor="q-prompt">Question Prompt</Label>
+                          <textarea
+                            id="q-prompt"
+                            rows={3}
+                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                            value={qPrompt}
+                            onChange={(e) => setQPrompt(e.target.value)}
+                            placeholder="Enter question statement..."
+                            required
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="q-marks">Marks</Label>
+                            <Input
+                              id="q-marks"
+                              type="number"
+                              step="0.5"
+                              min="0.5"
+                              value={qMarks}
+                              onChange={(e) => setQMarks(e.target.value)}
+                              required
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <Label htmlFor="q-neg-marks">Negative Marks</Label>
+                            <Input
+                              id="q-neg-marks"
+                              type="number"
+                              step="0.25"
+                              min="0"
+                              value={qNegativeMarks}
+                              onChange={(e) => setQNegativeMarks(e.target.value)}
+                              required
+                            />
+                          </div>
+                        </div>
+
+                        <label className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={qRequired}
+                            onChange={(e) => setQRequired(e.target.checked)}
+                          />
+                          Mark question as required
+                        </label>
+
+                        {!isSubjectiveQuestionType(qType) && (
+                          <div className="space-y-2">
+                            <div className="flex items-center justify-between">
+                              <Label>
+                                Options (
+                                {qType === QuestionType.MULTIPLE_SELECT
+                                  ? "Check all correct"
+                                  : "Select one correct"}
+                                )
+                              </Label>
+                              {qType !== QuestionType.TRUE_FALSE && qOptions.length < 10 && (
                                 <Button
                                   type="button"
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Remove option ${String.fromCharCode(65 + idx)}`}
+                                  variant="outline"
+                                  size="sm"
                                   onClick={() =>
-                                    setQOptions((prev) => prev.filter((_, i) => i !== idx))
+                                    setQOptions((prev) => [
+                                      ...prev,
+                                      { text: "", isCorrect: false },
+                                    ])
                                   }
                                 >
-                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Option
                                 </Button>
                               )}
                             </div>
-                          ))}
+
+                            <div className="space-y-2">
+                              {qOptions.map((opt, idx) => (
+                                <div key={idx} className="flex items-center gap-2">
+                                  <input
+                                    type={
+                                      qType === QuestionType.MULTIPLE_SELECT ? "checkbox" : "radio"
+                                    }
+                                    name="correct-option-group"
+                                    aria-label={`Mark option ${String.fromCharCode(65 + idx)} correct`}
+                                    checked={opt.isCorrect}
+                                    onChange={(e) => {
+                                      const checked = e.target.checked;
+                                      setQOptions((prev) =>
+                                        prev.map((item, i) => {
+                                          if (qType === QuestionType.MULTIPLE_SELECT) {
+                                            return i === idx
+                                              ? { ...item, isCorrect: checked }
+                                              : item;
+                                          }
+                                          return { ...item, isCorrect: i === idx };
+                                        }),
+                                      );
+                                    }}
+                                  />
+                                  <span className="w-5 font-mono text-xs font-semibold">
+                                    {String.fromCharCode(65 + idx)}
+                                  </span>
+                                  <Input
+                                    value={opt.text}
+                                    readOnly={qType === QuestionType.TRUE_FALSE}
+                                    placeholder={`Option ${String.fromCharCode(65 + idx)}`}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setQOptions((prev) =>
+                                        prev.map((item, i) =>
+                                          i === idx ? { ...item, text: val } : item,
+                                        ),
+                                      );
+                                    }}
+                                    required
+                                  />
+                                  {qType !== QuestionType.TRUE_FALSE && qOptions.length > 2 && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      aria-label={`Remove option ${String.fromCharCode(65 + idx)}`}
+                                      onClick={() =>
+                                        setQOptions((prev) => prev.filter((_, i) => i !== idx))
+                                      }
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div className="space-y-1.5">
+                          <Label htmlFor="q-explanation">
+                            Answer Explanation / Rubric (Teacher &amp; Review Only)
+                          </Label>
+                          <textarea
+                            id="q-explanation"
+                            rows={2}
+                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                            value={qExplanation}
+                            onChange={(e) => setQExplanation(e.target.value)}
+                            placeholder="Hidden from students during examination"
+                          />
                         </div>
-                      </div>
+
+                        <div className="flex justify-end gap-2">
+                          {editingQuestionId && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              onClick={() => resetQuestionForm()}
+                            >
+                              Cancel Edit
+                            </Button>
+                          )}
+                          <Button type="submit" disabled={savingQuestion}>
+                            {savingQuestion
+                              ? "Saving..."
+                              : editingQuestionId
+                                ? "Update Question"
+                                : "Add Question"}
+                          </Button>
+                        </div>
+                      </form>
                     )}
+                  </CardContent>
+                </Card>
 
-                    <div className="space-y-1.5">
-                      <Label htmlFor="q-explanation">Answer Explanation / Rubric (Teacher &amp; Review Only)</Label>
-                      <textarea
-                        id="q-explanation"
-                        rows={2}
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        value={qExplanation}
-                        onChange={(e) => setQExplanation(e.target.value)}
-                        placeholder="Hidden from students during examination"
-                      />
-                    </div>
+                {/* Question Bank Sequence */}
+                <div className="space-y-3">
+                  <h2 className="text-lg font-semibold">
+                    Questions ({exam.questions.length}) · Total {exam.totalMarks} marks
+                  </h2>
+                  {exam.questions.length === 0 ? (
+                    <Card>
+                      <CardContent className="py-10 text-center text-sm text-muted-foreground">
+                        No questions added yet. Create a question using the studio editor above or import from CSV/JSON.
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    exam.questions.map((q, idx) => (
+                      <Card
+                        key={q.id}
+                        draggable={isEditable}
+                        onClick={() => setFocusedQuestionId(q.id)}
+                        onDragStart={() => setDraggedQuestionId(q.id)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (!isEditable || !draggedQuestionId || draggedQuestionId === q.id)
+                            return;
+                          const ids = exam.questions.map((item) => item.id);
+                          const fromIdx = ids.indexOf(draggedQuestionId);
+                          const toIdx = ids.indexOf(q.id);
+                          if (fromIdx < 0 || toIdx < 0) return;
+                          ids.splice(fromIdx, 1);
+                          ids.splice(toIdx, 0, draggedQuestionId);
+                          setDraggedQuestionId(null);
+                          void handleReorder(ids);
+                        }}
+                      >
+                        <CardHeader className="pb-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              {isEditable && (
+                                <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
+                              )}
+                              <Badge variant="outline" className="font-mono">
+                                Q{q.orderIndex}
+                              </Badge>
+                              <Badge variant="default">{formatQuestionTypeLabel(q.type)}</Badge>
+                              <Badge variant="outline" className="font-mono">
+                                +{q.marks}m
+                              </Badge>
+                              {q.negativeMarks > 0 && (
+                                <Badge variant="warning" className="font-mono">
+                                  -{q.negativeMarks}m
+                                </Badge>
+                              )}
+                              {q.isRequired && <Badge variant="outline">Required</Badge>}
+                            </div>
 
-                    <div className="flex justify-end gap-2">
-                      {editingQuestionId && (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={() => resetQuestionForm()}
-                        >
-                          Cancel Edit
-                        </Button>
+                            {isEditable && (
+                              <div className="flex items-center gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Move question ${q.orderIndex} up`}
+                                  disabled={idx === 0}
+                                  onClick={() => handleMoveQuestion(idx, -1)}
+                                >
+                                  <ArrowUp className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Move question ${q.orderIndex} down`}
+                                  disabled={idx === exam.questions.length - 1}
+                                  onClick={() => handleMoveQuestion(idx, 1)}
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => handleLoadQuestionForEdit(q)}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Duplicate question ${q.orderIndex}`}
+                                  onClick={() => void handleDuplicateQuestion(q.id)}
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Delete question ${q.orderIndex}`}
+                                  onClick={() => void handleDeleteQuestion(q.id)}
+                                >
+                                  <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        </CardHeader>
+                        <CardContent className="space-y-2 text-sm">
+                          <p className="font-medium whitespace-pre-wrap">{q.prompt}</p>
+                          {q.options.length > 0 && (
+                            <ul className="space-y-1">
+                              {q.options.map((opt) => (
+                                <li
+                                  key={opt.id}
+                                  className={`flex items-center gap-2 rounded border px-2.5 py-1.5 text-xs ${
+                                    opt.isCorrect
+                                      ? "border-success-border bg-success-subtle text-success-foreground font-medium"
+                                      : "border-border"
+                                  }`}
+                                >
+                                  <span className="font-mono font-semibold">{opt.label}.</span>
+                                  <span className="flex-1">{opt.text}</span>
+                                  {opt.isCorrect && (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {q.explanation && (
+                            <p className="text-xs text-muted-foreground">
+                              <strong>Explanation:</strong> {q.explanation}
+                            </p>
+                          )}
+                        </CardContent>
+                      </Card>
+                    ))
+                  )}
+                </div>
+              </div>
+
+              {/* Right Pane: Live Candidate View Preview */}
+              {livePreviewVisible && (
+                <div className="lg:col-span-4">
+                  <Card className="lg:sticky lg:top-20">
+                    <CardHeader className="border-b border-border bg-muted/35 pb-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <CardTitle className="flex items-center gap-1.5 text-sm">
+                          <Eye className="h-4 w-4 text-primary" />
+                          Candidate Focus Preview
+                        </CardTitle>
+                        <Badge variant="outline" className="text-[10px]">
+                          Student View
+                        </Badge>
+                      </div>
+                      <CardDescription className="text-xs">
+                        Renders without answer-key indicators, matching active examination typography.
+                      </CardDescription>
+                    </CardHeader>
+                    <CardContent className="pt-4">
+                      {!previewSourceQuestion ? (
+                        <p className="py-8 text-center text-xs text-muted-foreground">
+                          Start typing a prompt or select an existing question to preview the candidate experience.
+                        </p>
+                      ) : (
+                        <div className="space-y-4">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="default">{previewSourceQuestion.orderLabel}</Badge>
+                            <Badge variant="outline">
+                              {formatQuestionTypeLabel(previewSourceQuestion.type)}
+                            </Badge>
+                            <Badge variant="outline" className="font-mono">
+                              +{previewSourceQuestion.marks}m
+                            </Badge>
+                            {previewSourceQuestion.negativeMarks > 0 && (
+                              <Badge variant="warning" className="font-mono">
+                                -{previewSourceQuestion.negativeMarks}m
+                              </Badge>
+                            )}
+                            {previewSourceQuestion.isRequired && (
+                              <Badge variant="destructive">Required</Badge>
+                            )}
+                          </div>
+
+                          <p className="text-sm font-medium leading-relaxed whitespace-pre-wrap text-foreground">
+                            {previewSourceQuestion.prompt}
+                          </p>
+
+                          {!isSubjectiveQuestionType(previewSourceQuestion.type) ? (
+                            <div className="space-y-2">
+                              {previewSourceQuestion.options.map((opt) => (
+                                <div
+                                  key={opt.id}
+                                  className="flex items-start gap-2.5 rounded-md border border-border bg-background/70 px-3 py-2 text-xs"
+                                >
+                                  <span className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border border-input" />
+                                  <span className="font-mono font-semibold">{opt.label}.</span>
+                                  <span className="flex-1">{opt.text}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="space-y-1.5">
+                              <div className="min-h-24 rounded-md border border-input bg-background/70 p-2.5 text-xs text-muted-foreground">
+                                Candidate subjective response area (autosaves directly to server)...
+                              </div>
+                              <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                                <span>0 words</span>
+                                <span>0 characters</span>
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       )}
-                      <Button type="submit" disabled={savingQuestion}>
-                        {savingQuestion
-                          ? "Saving..."
-                          : editingQuestionId
-                            ? "Update Question"
-                            : "Add Question"}
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </CardContent>
-            </Card>
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {tab === "import" && (
         <Card>
