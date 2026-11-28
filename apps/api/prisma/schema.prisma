@@ -131,8 +131,15 @@ model User {
   gradedAnswers                 Grade[]                @relation("AnswerGrader")
   results                       Result[]               @relation("StudentResults")
   publishedResults              Result[]               @relation("ResultPublisher")
-  preflightHandshakes           PreflightHandshake[]   @relation("StudentPreflightHandshakes")
-  auditLogs                     AuditLog[]             @relation("AuditActor")
+  preflightHandshakes           PreflightHandshake[]      @relation("StudentPreflightHandshakes")
+  retakeAuthorizations          ExamRetakeAuthorization[] @relation("StudentRetakeAuthorizations")
+  grantedRetakeAuthorizations   ExamRetakeAuthorization[] @relation("AdminGrantedRetakeAuthorizations")
+  revokedRetakeAuthorizations   ExamRetakeAuthorization[] @relation("AdminRevokedRetakeAuthorizations")
+  studentRetakeReviewRequests   ExamRetakeReviewRequest[] @relation("StudentRetakeReviewRequests")
+  teacherRetakeReviewRequests    ExamRetakeReviewRequest[] @relation("TeacherRetakeReviewRequests")
+  resolvedRetakeReviewRequests   ExamRetakeReviewRequest[] @relation("AdminResolvedRetakeReviewRequests")
+  gradeRevisions                 GradeRevision[]           @relation("GradeRevisionEditor")
+  auditLogs                      AuditLog[]                @relation("AuditActor")
 
   @@index([role, status])
   @@index([createdAt])
@@ -208,8 +215,18 @@ model Exam {
   durationMinutes        Int
   totalMarks             Decimal    @db.Decimal(8, 2)
   passingMarks           Decimal    @db.Decimal(8, 2)
-  maxAttempts            Int        @default(1)
-  windowStart            DateTime
+  maxAttempts                     Int        @default(1)
+  isPracticeExam                  Boolean    @default(false)
+  allowRetakeAfterManualSubmit    Boolean    @default(false)
+  allowRetakeAfterExpiration      Boolean    @default(false)
+  allowRetakeAfterViolation       Boolean    @default(false)
+  allowRetakeAfterTermination     Boolean    @default(false)
+  requireAdminRetakeAuthorization Boolean    @default(false)
+  retakeCooldownMinutes           Int        @default(0)
+  resultSelectionPolicy           String     @default("HIGHEST_SCORE") @db.VarChar(24)
+  partialCreditEnabled            Boolean    @default(true)
+  negativeMarkingEnabled          Boolean    @default(true)
+  windowStart                     DateTime
   windowEnd              DateTime
   shuffleQuestions       Boolean    @default(false)
   shuffleOptions         Boolean    @default(false)
@@ -231,15 +248,17 @@ model Exam {
   course           Course            @relation(fields: [courseId], references: [id], onDelete: Cascade)
   createdBy        User              @relation("ExamCreator", fields: [createdById], references: [id], onDelete: Restrict)
   approvedBy       User?             @relation("ExamApprover", fields: [approvedById], references: [id], onDelete: SetNull)
-  parentExam       Exam?             @relation("ExamVersions", fields: [parentExamId], references: [id], onDelete: SetNull)
-  childVersions    Exam[]            @relation("ExamVersions")
-  questions        Question[]
-  proctoringPolicy ProctoringPolicy?
-  attempts            ExamAttempt[]
-  submissions         ExamSubmission[]
-  integrityEvents     IntegrityEvent[]
-  preflightHandshakes PreflightHandshake[]
-  results             Result[]
+  parentExam                     Exam?                      @relation("ExamVersions", fields: [parentExamId], references: [id], onDelete: SetNull)
+  childVersions                  Exam[]                     @relation("ExamVersions")
+  questions                      Question[]
+  proctoringPolicy               ProctoringPolicy?
+  attempts                       ExamAttempt[]
+  submissions                    ExamSubmission[]
+  integrityEvents                IntegrityEvent[]
+  preflightHandshakes            PreflightHandshake[]
+  retakeAuthorizations           ExamRetakeAuthorization[]
+  retakeReviewRequests           ExamRetakeReviewRequest[]
+  results                        Result[]
 
   @@index([courseId, status])
   @@index([windowStart, windowEnd])
@@ -407,17 +426,19 @@ model ExamAttempt {
   violationCount        Int               @default(0)
   warningCount          Int               @default(0)
   strikeThreshold       Int               @default(2)
-  isLocked              Boolean           @default(false)
-  preflightHandshakeId  String?           @db.Uuid
+  isLocked              Boolean                   @default(false)
+  preflightHandshakeId  String?                   @db.Uuid
+  retakeAuthorizationId String?                   @db.Uuid
   questionSnapshotJson  Json?
   answerKeySnapshotJson Json?
   policySnapshotJson    Json?
   submittedAt           DateTime?
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
 
-  exam            Exam             @relation(fields: [examId], references: [id], onDelete: Cascade)
-  student         User             @relation("StudentAttempts", fields: [studentId], references: [id], onDelete: Cascade)
+  exam                Exam                     @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student             User                     @relation("StudentAttempts", fields: [studentId], references: [id], onDelete: Cascade)
+  retakeAuthorization ExamRetakeAuthorization? @relation("RetakeAuthorizedAttempts", fields: [retakeAuthorizationId], references: [id], onDelete: SetNull)
   answers         ExamAnswer[]
   submission      ExamSubmission?
   integrityEvents IntegrityEvent[]
@@ -538,6 +559,56 @@ model PreflightHandshake {
   @@index([sessionId])
 }
 
+model ExamRetakeAuthorization {
+  id                String    @id @default(uuid()) @db.Uuid
+  examId            String    @db.Uuid
+  studentId         String    @db.Uuid
+  authorizedById    String    @db.Uuid
+  revokedById       String?   @db.Uuid
+  reason            String    @db.Text
+  revokeReason      String?   @db.Text
+  permittedAttempts Int       @default(1)
+  consumedAttempts  Int       @default(0)
+  bypassCooldown    Boolean   @default(true)
+  expiresAt         DateTime?
+  revokedAt         DateTime?
+  lastConsumedAt    DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  exam         Exam          @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student      User          @relation("StudentRetakeAuthorizations", fields: [studentId], references: [id], onDelete: Cascade)
+  authorizedBy User          @relation("AdminGrantedRetakeAuthorizations", fields: [authorizedById], references: [id], onDelete: Restrict)
+  revokedBy    User?         @relation("AdminRevokedRetakeAuthorizations", fields: [revokedById], references: [id], onDelete: SetNull)
+  attempts     ExamAttempt[] @relation("RetakeAuthorizedAttempts")
+
+  @@index([examId, studentId, revokedAt, expiresAt])
+  @@index([studentId, createdAt])
+  @@index([authorizedById, createdAt])
+}
+
+model ExamRetakeReviewRequest {
+  id             String    @id @default(uuid()) @db.Uuid
+  examId         String    @db.Uuid
+  studentId      String    @db.Uuid
+  requestedById  String    @db.Uuid
+  resolvedById   String?   @db.Uuid
+  reason         String    @db.Text
+  status         String    @default("PENDING") @db.VarChar(24)
+  resolutionNote String?   @db.Text
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  exam        Exam  @relation(fields: [examId], references: [id], onDelete: Cascade)
+  student     User  @relation("StudentRetakeReviewRequests", fields: [studentId], references: [id], onDelete: Cascade)
+  requestedBy User  @relation("TeacherRetakeReviewRequests", fields: [requestedById], references: [id], onDelete: Restrict)
+  resolvedBy  User? @relation("AdminResolvedRetakeReviewRequests", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([examId, status, createdAt])
+  @@index([examId, studentId])
+}
+
 model IntegrityEvent {
   id                   String             @id @default(uuid()) @db.Uuid
   attemptId            String             @db.Uuid
@@ -580,29 +651,56 @@ model Grade {
   gradedAt     DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  attempt  ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  question Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
-  gradedBy User?       @relation("AnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  attempt   ExamAttempt     @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question  Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  gradedBy  User?           @relation("AnswerGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  revisions GradeRevision[]
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
 }
 
+model GradeRevision {
+  id               String   @id @default(uuid()) @db.Uuid
+  gradeId          String   @db.Uuid
+  attemptId        String   @db.Uuid
+  questionId       String   @db.Uuid
+  editorId         String?  @db.Uuid
+  previousMarks    Decimal? @db.Decimal(6, 2)
+  newMarks         Decimal  @db.Decimal(6, 2)
+  previousFeedback String?  @db.Text
+  newFeedback      String?  @db.Text
+  isAutoGraded     Boolean  @default(false)
+  reason           String   @db.VarChar(500)
+  createdAt        DateTime @default(now())
+
+  grade  Grade @relation(fields: [gradeId], references: [id], onDelete: Cascade)
+  editor User? @relation("GradeRevisionEditor", fields: [editorId], references: [id], onDelete: SetNull)
+
+  @@index([gradeId, createdAt])
+  @@index([attemptId, questionId, createdAt])
+}
+
 model Result {
-  id            String    @id @default(uuid()) @db.Uuid
-  examId        String    @db.Uuid
-  attemptId     String    @unique @db.Uuid
-  studentId     String    @db.Uuid
-  obtainedMarks Decimal   @db.Decimal(8, 2)
-  totalMarks    Decimal   @db.Decimal(8, 2)
-  percentage    Decimal   @db.Decimal(5, 2)
-  passed        Boolean
-  isPublished   Boolean   @default(false)
-  publishedAt   DateTime?
-  publishedById String?   @db.Uuid
-  remarks       String?   @db.Text
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id                     String    @id @default(uuid()) @db.Uuid
+  examId                 String    @db.Uuid
+  attemptId              String    @unique @db.Uuid
+  studentId              String    @db.Uuid
+  obtainedMarks          Decimal   @db.Decimal(8, 2)
+  totalMarks             Decimal   @db.Decimal(8, 2)
+  percentage             Decimal   @db.Decimal(5, 2)
+  passed                 Boolean
+  selectionPolicy        String    @default("HIGHEST_SCORE") @db.VarChar(24)
+  autoGradedMarks        Decimal   @default(0) @db.Decimal(8, 2)
+  manualGradedMarks      Decimal   @default(0) @db.Decimal(8, 2)
+  pendingSubjectiveCount Int       @default(0)
+  calculatedAt           DateTime  @default(now())
+  isPublished            Boolean   @default(false)
+  publishedAt            DateTime?
+  publishedById          String?   @db.Uuid
+  remarks                String?   @db.Text
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
   exam        Exam        @relation(fields: [examId], references: [id], onDelete: Cascade)
   attempt     ExamAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
