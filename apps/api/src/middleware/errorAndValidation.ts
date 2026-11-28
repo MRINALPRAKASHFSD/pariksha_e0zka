@@ -3,6 +3,7 @@ import multer from "multer";
 import type { ZodSchema } from "zod";
 import { AppError, badRequest } from "../lib/errors.js";
 import type { ApiErrorResponse } from "@pariksha/shared";
+import { logger } from "../lib/logger.js";
 
 export function validateBody<T>(schema: ZodSchema<T>) {
   return (req: Request, _res: Response, next: NextFunction): void => {
@@ -77,7 +78,7 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     return;
   }
 
-  console.error("[pariksha-api] Unhandled error:", err);
+  logger.error("unhandled_api_error", { requestId, error: err });
 
   const payload: ApiErrorResponse = {
     success: false,

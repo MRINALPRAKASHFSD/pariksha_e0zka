@@ -1,10 +1,24 @@
-import { Router } from "express";
+import { Router, type Response } from "express";
 import type { ApiSuccessResponse, HealthCheckStatus } from "@pariksha/shared";
 import { checkDatabaseHealth } from "../lib/prisma.js";
 
 export const healthRouter = Router();
 
-healthRouter.get("/", async (_req, res) => {
+healthRouter.get("/live", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.status(200).json({
+    success: true,
+    data: {
+      status: "ok",
+      service: "pariksha-api",
+      timestamp: new Date().toISOString(),
+    },
+    requestId: res.locals.requestId as string | undefined,
+  });
+});
+
+async function handleReadinessProbe(res: Response) {
+  res.setHeader("Cache-Control", "no-store");
   const database = await checkDatabaseHealth();
   const status: HealthCheckStatus = {
     status: database.connected ? "ok" : "degraded",
@@ -21,4 +35,12 @@ healthRouter.get("/", async (_req, res) => {
   };
 
   res.status(database.connected ? 200 : 503).json(payload);
+}
+
+healthRouter.get("/ready", async (_req, res) => {
+  await handleReadinessProbe(res);
+});
+
+healthRouter.get("/", async (_req, res) => {
+  await handleReadinessProbe(res);
 });
