@@ -3,6 +3,8 @@ import type {
   Exam,
   ExamAnswer,
   ExamAttempt,
+  ExamRetakeAuthorization,
+  ExamRetakeReviewRequest,
   ExamSubmission,
   IntegrityEvent,
   Prisma,
@@ -17,6 +19,9 @@ import {
   type AttemptStatus,
   type ExamAttemptSummaryDto,
   type ExamDetailDto,
+  type ExamGradingPolicyDto,
+  type ExamRetakeAuthorizationDto,
+  type ExamRetakeReviewRequestDto,
   type ExamStatus,
   type ExamSubmissionReceiptDto,
   type ExamSummaryDto,
@@ -24,6 +29,7 @@ import {
   type IntegrityEventDto,
   type IntegrityEventType,
   type IntegritySeverity,
+  type OfficialResultPolicy,
   type ProctoringPolicyConfig,
   type ProctoringPolicyRecordDto,
   type ProctoringPreflightStatus,
@@ -38,6 +44,10 @@ import {
   type UserStatus,
 } from "@pariksha/shared";
 import { getEnv } from "../config/env.js";
+import {
+  getRetakeAuthorizationStatus,
+  toExamRetakePolicyDto,
+} from "./examEligibility.js";
 
 export interface QuestionSnapshotItem {
   id: string;
@@ -441,6 +451,9 @@ export function toExamSummaryDto(
     totalMarks: Number(exam.totalMarks),
     passingMarks: Number(exam.passingMarks),
     maxAttempts: exam.maxAttempts,
+    isPracticeExam: exam.isPracticeExam,
+    retakePolicy: toExamRetakePolicyDto(exam),
+    gradingPolicy: toExamGradingPolicyDto(exam),
     isEnabled: exam.isEnabled,
     allowUnproctoredDev: exam.allowUnproctoredDev,
     windowStart: exam.windowStart.toISOString(),
@@ -599,6 +612,7 @@ export function toSubmissionReceiptDto(params: {
     receiptCode: params.submission.receiptCode,
     status: params.attempt.status as AttemptStatus,
     reason: params.submission.reason as SubmissionReason,
+    finalViolationCount: params.submission.finalViolationCount,
     startedAt: params.attempt.startedAt.toISOString(),
     submittedAt: params.submission.submittedAt.toISOString(),
     answeredCount: params.answeredCount,
@@ -751,4 +765,76 @@ export async function recalculateExamTotalMarks(
     data: { totalMarks },
   });
   return totalMarks;
+}
+
+export function toExamRetakeAuthorizationDto(
+  auth: ExamRetakeAuthorization & {
+    student: { fullName: string; email: string };
+    authorizedBy: { fullName: string; email: string };
+    revokedBy: { fullName: string } | null;
+  },
+  now = new Date(),
+): ExamRetakeAuthorizationDto {
+  const status = getRetakeAuthorizationStatus(auth, now);
+  return {
+    id: auth.id,
+    examId: auth.examId,
+    studentId: auth.studentId,
+    studentName: auth.student.fullName,
+    studentEmail: auth.student.email,
+    authorizedById: auth.authorizedById,
+    authorizedByName: auth.authorizedBy.fullName,
+    authorizedByEmail: auth.authorizedBy.email,
+    reason: auth.reason,
+    permittedAttempts: auth.permittedAttempts,
+    consumedAttempts: auth.consumedAttempts,
+    remainingAttempts:
+      status === "ACTIVE" ? Math.max(0, auth.permittedAttempts - auth.consumedAttempts) : 0,
+    bypassCooldown: auth.bypassCooldown,
+    expiresAt: auth.expiresAt ? auth.expiresAt.toISOString() : null,
+    revokedAt: auth.revokedAt ? auth.revokedAt.toISOString() : null,
+    revokedByName: auth.revokedBy?.fullName ?? null,
+    revokeReason: auth.revokeReason,
+    status,
+    lastConsumedAt: auth.lastConsumedAt ? auth.lastConsumedAt.toISOString() : null,
+    createdAt: auth.createdAt.toISOString(),
+  };
+}
+
+export function toExamGradingPolicyDto(
+  exam: Pick<
+    Exam,
+    "resultSelectionPolicy" | "partialCreditEnabled" | "negativeMarkingEnabled" | "allowReview"
+  >,
+): ExamGradingPolicyDto {
+  return {
+    resultSelectionPolicy: exam.resultSelectionPolicy as OfficialResultPolicy,
+    partialCreditEnabled: exam.partialCreditEnabled,
+    negativeMarkingEnabled: exam.negativeMarkingEnabled,
+    allowReview: exam.allowReview,
+  };
+}
+
+export function toExamRetakeReviewRequestDto(
+  reqItem: ExamRetakeReviewRequest & {
+    student: { fullName: string; email: string };
+    requestedBy: { fullName: string };
+    resolvedBy: { fullName: string } | null;
+  },
+): ExamRetakeReviewRequestDto {
+  return {
+    id: reqItem.id,
+    examId: reqItem.examId,
+    studentId: reqItem.studentId,
+    studentName: reqItem.student.fullName,
+    studentEmail: reqItem.student.email,
+    requestedById: reqItem.requestedById,
+    requestedByName: reqItem.requestedBy.fullName,
+    reason: reqItem.reason,
+    status: reqItem.status as "PENDING" | "APPROVED" | "DISMISSED",
+    resolutionNote: reqItem.resolutionNote,
+    resolvedByName: reqItem.resolvedBy?.fullName ?? null,
+    resolvedAt: reqItem.resolvedAt ? reqItem.resolvedAt.toISOString() : null,
+    createdAt: reqItem.createdAt.toISOString(),
+  };
 }

@@ -1,18 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Search } from "lucide-react";
+import { FileText, Search } from "lucide-react";
 import type { AssignmentSummaryDto, PaginatedResult } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { Select } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+
+type AssignmentBucket = "all" | "overdue" | "upcoming" | "submitted" | "graded";
 
 export function StudentAssignmentsPage() {
   const [data, setData] = useState<PaginatedResult<AssignmentSummaryDto> | null>(null);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState<"all" | "pending" | "upcoming" | "completed">("all");
+  const [bucket, setBucket] = useState<AssignmentBucket>("all");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -20,7 +27,7 @@ export function StudentAssignmentsPage() {
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ page: "1", pageSize: "25", filter });
+      const params = new URLSearchParams({ page: "1", pageSize: "50", filter: "all" });
       if (search.trim()) params.set("search", search.trim());
       const res = await apiRequest<PaginatedResult<AssignmentSummaryDto>>(
         `/student/assignments?${params.toString()}`,
@@ -31,20 +38,71 @@ export function StudentAssignmentsPage() {
     } finally {
       setLoading(false);
     }
-  }, [filter, search]);
+  }, [search]);
 
   useEffect(() => {
     void loadAssignments();
   }, [loadAssignments]);
 
+  const classified = useMemo(() => {
+    const now = Date.now();
+    const items = data?.items ?? [];
+    return items.map((a) => {
+      const sub = a.mySubmission;
+      const isOverdue = !sub && new Date(a.dueAt).getTime() < now;
+      const category: Exclude<AssignmentBucket, "all"> = sub?.isGradePublished
+        ? "graded"
+        : sub
+          ? "submitted"
+          : isOverdue
+            ? "overdue"
+            : "upcoming";
+      return { item: a, category };
+    });
+  }, [data?.items]);
+
+  const counts = useMemo(() => {
+    const c = { all: classified.length, overdue: 0, upcoming: 0, submitted: 0, graded: 0 };
+    for (const entry of classified) {
+      c[entry.category] += 1;
+    }
+    return c;
+  }, [classified]);
+
+  const filteredItems = useMemo(
+    () =>
+      bucket === "all"
+        ? classified
+        : classified.filter((entry) => entry.category === bucket),
+    [bucket, classified],
+  );
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">My Assignments</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          View published coursework, download attachments, submit solutions, and check released
-          grades.
-        </p>
+      <PageHeader
+        title="My Assignments"
+        description="Track overdue deadlines, upcoming coursework, pending submissions, and published assignment grades."
+      />
+
+      <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["all", `All (${counts.all})`],
+            ["overdue", `Overdue (${counts.overdue})`],
+            ["upcoming", `Upcoming (${counts.upcoming})`],
+            ["submitted", `Submitted (${counts.submitted})`],
+            ["graded", `Graded (${counts.graded})`],
+          ] as Array<[AssignmentBucket, string]>
+        ).map(([key, label]) => (
+          <Button
+            key={key}
+            size="sm"
+            variant={bucket === key ? "default" : "outline"}
+            onClick={() => setBucket(key)}
+          >
+            {label}
+          </Button>
+        ))}
       </div>
 
       <Card>
@@ -62,103 +120,97 @@ export function StudentAssignmentsPage() {
               onChange={(e) => setSearch(e.target.value)}
             />
           </div>
-          <select
+          <Select
             aria-label="Filter assignment status"
-            className="h-9 rounded-md border border-input bg-background px-3 text-sm"
-            value={filter}
-            onChange={(e) =>
-              setFilter(e.target.value as "all" | "pending" | "upcoming" | "completed")
-            }
+            value={bucket}
+            onChange={(e) => setBucket(e.target.value as AssignmentBucket)}
           >
             <option value="all">All Published Assignments</option>
-            <option value="pending">Pending Submission</option>
+            <option value="overdue">Overdue (Not Submitted)</option>
             <option value="upcoming">Upcoming Deadlines</option>
-            <option value="completed">Submitted / Completed</option>
-          </select>
+            <option value="submitted">Submitted (Awaiting Grade)</option>
+            <option value="graded">Graded &amp; Released</option>
+          </Select>
         </CardContent>
       </Card>
 
-      {error && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="destructive">{error}</Alert>}
 
       <Card>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b bg-muted/50 text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Assignment</th>
-                  <th className="px-4 py-3 font-medium">Deadline</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Marks</th>
-                  <th className="px-4 py-3 font-medium text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {loading ? (
-                  Array.from({ length: 3 }).map((_, idx) => (
-                    <tr key={idx}>
-                      <td className="px-4 py-3" colSpan={5}>
-                        <Skeleton className="h-8 w-full" />
-                      </td>
-                    </tr>
-                  ))
-                ) : data && data.items.length > 0 ? (
-                  data.items.map((a) => {
-                    const sub = a.mySubmission;
-                    return (
-                      <tr key={a.id} className="hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <Link
-                            to={`/student/assignments/${a.id}`}
-                            className="font-medium text-primary hover:underline"
-                          >
-                            {a.title}
+          {loading ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <Skeleton key={idx} className="h-9 w-full" />
+              ))}
+            </div>
+          ) : filteredItems.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Assignment</TableHead>
+                  <TableHead>Deadline</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Marks</TableHead>
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {filteredItems.map(({ item: a, category }) => {
+                  const sub = a.mySubmission;
+                  return (
+                    <TableRow key={a.id}>
+                      <TableCell>
+                        <Link
+                          to={`/student/assignments/${a.id}`}
+                          className="font-medium text-primary hover:underline"
+                        >
+                          {a.title}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {a.courseCode} — {a.courseTitle}
+                        </p>
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        {new Date(a.dueAt).toLocaleString()}
+                      </TableCell>
+                      <TableCell>
+                        {category === "graded" ? (
+                          <Badge variant="success">Graded</Badge>
+                        ) : category === "submitted" ? (
+                          <Badge variant="info">Submitted</Badge>
+                        ) : category === "overdue" ? (
+                          <Badge variant="destructive">Overdue</Badge>
+                        ) : (
+                          <Badge variant="warning">Upcoming</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs tabular-nums">
+                        {sub?.isGradePublished && sub.score !== null
+                          ? `${sub.score} / ${a.maxMarks}`
+                          : `— / ${a.maxMarks}`}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button asChild variant="outline" size="sm">
+                          <Link to={`/student/assignments/${a.id}`}>
+                            {sub ? "View Submission" : "Submit Work"}
                           </Link>
-                          <p className="text-xs text-muted-foreground">
-                            {a.courseCode} — {a.courseTitle}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3 text-xs">
-                          {new Date(a.dueAt).toLocaleString()}
-                        </td>
-                        <td className="px-4 py-3">
-                          {sub ? (
-                            <Badge variant={sub.isGradePublished ? "success" : "default"}>
-                              {sub.isGradePublished ? "GRADED" : sub.status}
-                            </Badge>
-                          ) : (
-                            <Badge variant="warning">PENDING</Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-xs">
-                          {sub?.isGradePublished && sub.score !== null
-                            ? `${sub.score} / ${a.maxMarks}`
-                            : `— / ${a.maxMarks}`}
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <Button asChild variant="outline" size="sm">
-                            <Link to={`/student/assignments/${a.id}`}>
-                              {sub ? "View Submission" : "Submit Work"}
-                            </Link>
-                          </Button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td className="px-4 py-8 text-center text-muted-foreground" colSpan={5}>
-                      No published assignments match your filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="p-6">
+              <EmptyState
+                icon={FileText}
+                title="No assignments match your filter"
+                description="Switch categories above or clear your search query to see other coursework."
+              />
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>

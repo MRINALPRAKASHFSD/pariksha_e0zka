@@ -248,7 +248,7 @@ export function AdminCourseDetailPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-semibold">{course.exams.length}</p>
-            <p className="text-xs text-muted-foreground">Scheduled examinations (Phase 4)</p>
+            <p className="text-xs text-muted-foreground">Scheduled &amp; draft examinations</p>
           </CardContent>
         </Card>
       </div>

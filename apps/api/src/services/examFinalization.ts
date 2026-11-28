@@ -10,6 +10,7 @@ import { writeAuditLog } from "../lib/audit.js";
 import { notFound } from "../lib/errors.js";
 import { getPrismaClient } from "../lib/prisma.js";
 import { getRealtimeServer } from "../lib/realtime.js";
+import { autoGradeAttemptInsideTx } from "./examGrading.js";
 import { toSubmissionReceiptDto } from "./examSerialization.js";
 
 export const TERMINAL_ATTEMPT_STATUSES: readonly AttemptStatus[] = [
@@ -254,6 +255,9 @@ async function runFinalizeInsideTx(
     },
     tx,
   );
+
+  // 5) Automatically grade objective questions using the immutable attempt snapshot.
+  await autoGradeAttemptInsideTx(tx, locked.id, input.actorId ?? null);
 
   return {
     receipt: toSubmissionReceiptDto({

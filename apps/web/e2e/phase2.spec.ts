@@ -17,11 +17,12 @@ test.describe("Pariksha Phase 2 Live Browser Verification (pariksha_test)", () =
       }
     });
 
-    // 1. Landing Overview & live health check
+    // 1. Public product landing page (no internal telemetry exposed publicly)
     await page.goto("/");
-    await expect(page.getByText("Pariksha Platform Foundation")).toBeVisible();
-    await expect(page.getByText("Operational")).toBeVisible();
-    await expect(page.getByText("Connected")).toBeVisible();
+    await expect(
+      page.getByText(/High-integrity online assessments engineered for academic governance/i),
+    ).toBeVisible();
+    await expect(page.getByText("Zero Sensitive Browser Storage")).toBeVisible();
 
     // 2. Login page & password visibility toggle
     await page.goto("/login");
@@ -32,12 +33,20 @@ test.describe("Pariksha Phase 2 Live Browser Verification (pariksha_test)", () =
     await expect(passwordInput).toHaveAttribute("type", "text");
     await page.getByRole("button", { name: "Hide password" }).click();
 
-    // 3. Admin login & redirect to /admin
+    // 3. Admin login, redirect to /admin, and authorized System Health telemetry
     await page.getByLabel("Institutional Email").fill("admin@pariksha.test");
     await passwordInput.fill("E2ETestPass!2026");
     await page.getByRole("button", { name: "Sign In" }).click();
     await expect(page).toHaveURL(/\/admin$/);
     await expect(page.getByText("Administrator Console")).toBeVisible();
+
+    await page
+      .getByRole("navigation", { name: "Primary navigation" })
+      .getByRole("link", { name: "System Health" })
+      .click();
+    await expect(page).toHaveURL(/\/admin\/system-health$/);
+    await expect(page.getByText("Operational")).toBeVisible();
+    await expect(page.getByText("Connected")).toBeVisible();
 
     // 4. Admin User Management: create, filter, deactivate, reactivate
     await page.getByRole("link", { name: "User Management" }).click();

@@ -1,8 +1,10 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
+  BarChart3,
   BookOpen,
+  ChevronRight,
   ClipboardCheck,
   FileText,
   GraduationCap,
@@ -12,6 +14,8 @@ import {
   LogOut,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   ScrollText,
   ShieldAlert,
   ShieldCheck,
@@ -19,19 +23,39 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { useTheme } from "@/context/theme-context";
 import { getHomeRouteForRole, useAuth } from "@/context/auth-context";
+import { useTheme } from "@/context/theme-context";
 import { useToast } from "@/context/toast-context";
 import { cn } from "@/lib/utils";
+import { ParikshaLogo } from "@/components/ParikshaLogo";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 
 interface NavItem {
   to: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
-  badge?: string;
+  group: string;
 }
+
+const ROUTE_BREADCRUMB_LABELS: Record<string, string> = {
+  admin: "Administrator",
+  teacher: "Faculty",
+  student: "Student",
+  courses: "Courses",
+  exams: "Examinations",
+  assignments: "Assignments",
+  proctoring: "Proctoring Control",
+  analytics: "Institutional Analytics",
+  "system-health": "System Health",
+  users: "User Management",
+  "audit-logs": "Audit Logs",
+  results: "Exam Results",
+  history: "Attempt History",
+  preflight: "System Preflight",
+  settings: "Settings",
+  security: "Security",
+};
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggleTheme } = useTheme();
@@ -40,51 +64,85 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
   // Distraction-free exam workspace hides portal navigation chrome during active exam attempts
   const isExamFocusMode = /^\/student\/exams\/[^/]+\/attempt\/[^/]+/.test(location.pathname);
 
-  const navItems: NavItem[] = (() => {
+  const isPublicMarketingOrAuth =
+    status !== "authenticated" &&
+    (location.pathname === "/" ||
+      location.pathname === "/login" ||
+      location.pathname === "/security" ||
+      location.pathname === "/unauthorized");
+
+  const navItems: NavItem[] = useMemo(() => {
     if (status === "authenticated" && user) {
       if (user.role === "ADMIN") {
         return [
-          { to: "/admin", label: "Admin Overview", icon: LayoutDashboard },
-          { to: "/admin/courses", label: "Courses & Enrollments", icon: BookOpen },
-          { to: "/admin/exams", label: "Examinations", icon: ClipboardCheck },
-          { to: "/admin/proctoring", label: "Proctoring Control", icon: ShieldAlert, badge: "Phase 5" },
-          { to: "/admin/users", label: "User Management", icon: Users },
-          { to: "/admin/audit-logs", label: "Audit Logs", icon: ScrollText },
-          { to: "/settings/security", label: "Account & Password", icon: KeyRound },
-          { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck },
+          { to: "/admin", label: "Admin Overview", icon: LayoutDashboard, group: "Operations" },
+          { to: "/admin/courses", label: "Courses & Enrollments", icon: BookOpen, group: "Operations" },
+          { to: "/admin/exams", label: "Examinations", icon: ClipboardCheck, group: "Assessment & Integrity" },
+          { to: "/admin/proctoring", label: "Proctoring Control", icon: ShieldAlert, group: "Assessment & Integrity" },
+          { to: "/admin/analytics", label: "Institutional Analytics", icon: BarChart3, group: "Assessment & Integrity" },
+          { to: "/admin/users", label: "User Management", icon: Users, group: "Governance" },
+          { to: "/admin/audit-logs", label: "Audit Logs", icon: ScrollText, group: "Governance" },
+          { to: "/admin/system-health", label: "System Health", icon: Activity, group: "Governance" },
+          { to: "/settings/security", label: "Account & Password", icon: KeyRound, group: "Account" },
+          { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck, group: "Account" },
         ];
       }
       if (user.role === "TEACHER") {
         return [
-          { to: "/teacher", label: "Teacher Dashboard", icon: LayoutDashboard },
-          { to: "/teacher/courses", label: "My Courses", icon: BookOpen },
-          { to: "/teacher/assignments", label: "Assignments", icon: FileText },
-          { to: "/teacher/exams", label: "Examinations", icon: ClipboardCheck, badge: "Phase 4" },
-          { to: "/settings/security", label: "Account & Password", icon: KeyRound },
-          { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck },
+          { to: "/teacher", label: "Teacher Dashboard", icon: LayoutDashboard, group: "Workspace" },
+          { to: "/teacher/courses", label: "My Courses", icon: BookOpen, group: "Teaching" },
+          { to: "/teacher/assignments", label: "Assignments", icon: FileText, group: "Teaching" },
+          { to: "/teacher/exams", label: "Examinations", icon: ClipboardCheck, group: "Assessments" },
+          { to: "/settings/security", label: "Account & Password", icon: KeyRound, group: "Account" },
+          { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck, group: "Account" },
         ];
       }
       return [
-        { to: "/student", label: "Student Dashboard", icon: LayoutDashboard },
-        { to: "/student/courses", label: "My Courses", icon: BookOpen },
-        { to: "/student/assignments", label: "Assignments", icon: FileText },
-        { to: "/student/exams", label: "Examinations", icon: ClipboardCheck, badge: "Phase 4" },
-        { to: "/student/results", label: "Exam Results", icon: GraduationCap, badge: "Phase 6" },
-        { to: "/settings/security", label: "Account & Password", icon: KeyRound },
-        { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck },
+        { to: "/student", label: "Student Dashboard", icon: LayoutDashboard, group: "Workspace" },
+        { to: "/student/courses", label: "My Courses", icon: BookOpen, group: "Academics" },
+        { to: "/student/assignments", label: "Assignments", icon: FileText, group: "Academics" },
+        { to: "/student/exams", label: "Examinations", icon: ClipboardCheck, group: "Assessments" },
+        { to: "/student/results", label: "Exam Results", icon: GraduationCap, group: "Assessments" },
+        { to: "/settings/security", label: "Account & Password", icon: KeyRound, group: "Account" },
+        { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck, group: "Account" },
       ];
     }
 
     return [
-      { to: "/", label: "Platform Status", icon: Activity },
-      { to: "/login", label: "Sign In", icon: LogIn },
-      { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck },
+      { to: "/", label: "Overview", icon: Activity, group: "Public" },
+      { to: "/security", label: "Proctoring & Limits", icon: ShieldCheck, group: "Public" },
+      { to: "/login", label: "Sign In", icon: LogIn, group: "Public" },
     ];
-  })();
+  }, [status, user]);
+
+  const groupedNav = useMemo(() => {
+    const map = new Map<string, NavItem[]>();
+    for (const item of navItems) {
+      const list = map.get(item.group) ?? [];
+      list.push(item);
+      map.set(item.group, list);
+    }
+    return Array.from(map.entries());
+  }, [navItems]);
+
+  const shellBreadcrumbs = useMemo(() => {
+    const segments = location.pathname.split("/").filter(Boolean);
+    if (segments.length === 0) return [];
+    const trail: Array<{ label: string; to: string }> = [];
+    let current = "";
+    for (const seg of segments) {
+      current += `/${seg}`;
+      const isUuid = /^[0-9a-f]{8}-/i.test(seg);
+      const label = isUuid ? "Details" : ROUTE_BREADCRUMB_LABELS[seg] ?? seg;
+      trail.push({ label, to: current });
+    }
+    return trail;
+  }, [location.pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -92,40 +150,49 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     navigate("/login", { replace: true });
   };
 
-  const renderNavLinks = (onNavigate?: () => void) =>
-    navItems.map((item) => {
-      const Icon = item.icon;
-      const active =
-        location.pathname === item.to ||
-        (item.to !== "/" &&
-          item.to !== "/admin" &&
-          item.to !== "/teacher" &&
-          item.to !== "/student" &&
-          location.pathname.startsWith(`${item.to}/`));
-      return (
-        <Link
-          key={item.to}
-          to={item.to}
-          onClick={onNavigate}
-          className={cn(
-            "flex items-center justify-between rounded-md px-3 py-2 text-sm font-medium transition-colors",
-            active
-              ? "bg-primary/10 text-primary"
-              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+  const renderNavLinks = (collapsed = false, onNavigate?: () => void) => (
+    <div className="space-y-4">
+      {groupedNav.map(([groupName, items]) => (
+        <div key={groupName} className="space-y-1">
+          {!collapsed && groupName !== "Public" && (
+            <p className="px-3 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+              {groupName}
+            </p>
           )}
-        >
-          <span className="flex items-center gap-2.5">
-            <Icon className="h-4 w-4" />
-            {item.label}
-          </span>
-          {item.badge && (
-            <Badge variant="outline" className="text-[10px]">
-              {item.badge}
-            </Badge>
-          )}
-        </Link>
-      );
-    });
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active =
+              location.pathname === item.to ||
+              (item.to !== "/" &&
+                item.to !== "/admin" &&
+                item.to !== "/teacher" &&
+                item.to !== "/student" &&
+                location.pathname.startsWith(`${item.to}/`));
+            return (
+              <Link
+                key={item.to}
+                to={item.to}
+                title={collapsed ? item.label : undefined}
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center rounded-md px-3 py-2 text-sm font-medium transition-colors",
+                  collapsed ? "justify-center px-2" : "justify-between",
+                  active
+                    ? "bg-primary/10 text-primary"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                )}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {!collapsed && <span className="truncate">{item.label}</span>}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
 
   if (isExamFocusMode) {
     return (
@@ -135,30 +202,152 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (isPublicMarketingOrAuth) {
+    return (
+      <div className="flex min-h-screen flex-col bg-background text-foreground">
+        <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/85">
+          <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 md:px-6">
+            <div className="flex items-center gap-6">
+              <Link to="/" aria-label="Pariksha Home">
+                <ParikshaLogo variant="full" />
+              </Link>
+              <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
+                {navItems.map((item) => (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    className={cn(
+                      "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                      location.pathname === item.to
+                        ? "bg-primary/10 text-primary"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+              </nav>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {location.pathname !== "/login" && (
+                <Button size="sm" onClick={() => navigate("/login")}>
+                  <LogIn className="h-4 w-4" />
+                  Sign In
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={toggleTheme}
+                aria-label={`Switch to ${theme === "light" ? "dark" : "light"} theme`}
+              >
+                {theme === "light" ? (
+                  <>
+                    <Moon className="h-4 w-4" />
+                    <span className="hidden sm:inline">Dark</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="h-4 w-4" />
+                    <span className="hidden sm:inline">Light</span>
+                  </>
+                )}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="md:hidden"
+                aria-label="Open navigation menu"
+                onClick={() => setMobileOpen(true)}
+              >
+                <Menu className="h-5 w-5" />
+              </Button>
+            </div>
+          </div>
+        </header>
+
+        {mobileOpen && (
+          <div className="fixed inset-0 z-40 flex md:hidden">
+            <div
+              className="fixed inset-0 bg-background/80 backdrop-blur-sm"
+              onClick={() => setMobileOpen(false)}
+            />
+            <aside className="relative z-50 flex w-64 flex-col border-r bg-card p-4">
+              <div className="mb-4 flex items-center justify-between border-b pb-3">
+                <ParikshaLogo variant="compact" />
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Close navigation menu"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+              <nav className="space-y-1">{renderNavLinks(false, () => setMobileOpen(false))}</nav>
+            </aside>
+          </div>
+        )}
+
+        <main className="flex-1 px-4 py-6 md:px-6 lg:px-8">{children}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-background text-foreground">
       {/* Desktop Sidebar */}
-      <aside className="hidden w-64 shrink-0 border-r bg-card md:flex md:flex-col">
-        <Link
-          to={user ? getHomeRouteForRole(user.role) : "/"}
-          className="flex h-16 items-center gap-2.5 border-b px-5"
-        >
-          <div className="flex h-8 w-8 items-center justify-center rounded-md bg-primary text-primary-foreground font-semibold">
-            P
-          </div>
-          <div>
-            <p className="text-sm font-semibold tracking-tight">Pariksha</p>
-            <p className="text-[11px] text-muted-foreground">Exam &amp; Proctoring</p>
-          </div>
-        </Link>
+      <aside
+        className={cn(
+          "hidden shrink-0 border-r bg-card transition-[width] duration-150 md:flex md:flex-col",
+          sidebarCollapsed ? "w-[4.5rem]" : "w-64",
+        )}
+      >
+        <div className="flex h-16 items-center justify-between border-b px-4">
+          <Link
+            to={user ? getHomeRouteForRole(user.role) : "/"}
+            className="flex min-w-0 items-center"
+            aria-label="Pariksha Portal Home"
+          >
+            <ParikshaLogo variant={sidebarCollapsed ? "icon" : "full"} />
+          </Link>
+          {!sidebarCollapsed && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground"
+              aria-label="Collapse sidebar"
+              onClick={() => setSidebarCollapsed(true)}
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </Button>
+          )}
+        </div>
 
-        <nav className="flex-1 space-y-1 p-3" aria-label="Primary navigation">
-          {renderNavLinks()}
+        {sidebarCollapsed && (
+          <div className="flex justify-center border-b py-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground"
+              aria-label="Expand sidebar"
+              onClick={() => setSidebarCollapsed(false)}
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </Button>
+          </div>
+        )}
+
+        <nav className="flex-1 overflow-y-auto p-3" aria-label="Primary navigation">
+          {renderNavLinks(sidebarCollapsed)}
         </nav>
 
-        <div className="border-t p-3 space-y-2">
-          {user ? (
-            <div className="rounded-md bg-muted/60 p-3 text-xs">
+        <div className="border-t p-3">
+          {user && !sidebarCollapsed ? (
+            <div className="rounded-md border bg-muted/40 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate font-medium text-foreground">{user.fullName}</p>
                 <Badge variant="default" className="text-[10px]">
@@ -176,12 +365,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 Sign Out
               </Button>
             </div>
-          ) : (
-            <div className="rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">
-              <p className="font-medium text-foreground">Secure Cookie Auth</p>
-              <p className="mt-1">Sign in to access your institutional workspace.</p>
-            </div>
-          )}
+          ) : user ? (
+            <Button
+              variant="outline"
+              size="icon"
+              className="w-full"
+              aria-label="Sign Out"
+              title="Sign Out"
+              onClick={() => void handleLogout()}
+            >
+              <LogOut className="h-4 w-4" />
+            </Button>
+          ) : null}
         </div>
       </aside>
 
@@ -194,7 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           />
           <aside className="relative z-50 flex w-64 flex-col border-r bg-card">
             <div className="flex h-16 items-center justify-between border-b px-5">
-              <span className="text-sm font-semibold">Pariksha</span>
+              <ParikshaLogo variant="compact" />
               <Button
                 variant="ghost"
                 size="icon"
@@ -204,7 +399,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <X className="h-4 w-4" />
               </Button>
             </div>
-            <nav className="flex-1 space-y-1 p-3">{renderNavLinks(() => setMobileOpen(false))}</nav>
+            <nav className="flex-1 overflow-y-auto p-3">
+              {renderNavLinks(false, () => setMobileOpen(false))}
+            </nav>
             {user && (
               <div className="border-t p-3">
                 <Button
@@ -226,9 +423,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Main Content */}
-      <div className="flex flex-1 flex-col min-w-0">
-        <header className="flex h-16 items-center justify-between border-b bg-card px-4 md:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b bg-card px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <Button
               variant="ghost"
               size="icon"
@@ -238,8 +435,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <Menu className="h-5 w-5" />
             </Button>
-            <span className="truncate text-sm font-medium text-muted-foreground">
-              Institutional Examination &amp; Proctoring Control Plane
+            <nav aria-label="Breadcrumb trail" className="hidden items-center gap-1 text-xs text-muted-foreground sm:flex">
+              {shellBreadcrumbs.map((crumb, idx) => (
+                <span key={crumb.to} className="inline-flex items-center gap-1">
+                  {idx > 0 && <ChevronRight className="h-3.5 w-3.5 opacity-60" />}
+                  {idx < shellBreadcrumbs.length - 1 ? (
+                    <Link to={crumb.to} className="hover:text-foreground">
+                      {crumb.label}
+                    </Link>
+                  ) : (
+                    <span className="font-medium text-foreground">{crumb.label}</span>
+                  )}
+                </span>
+              ))}
+            </nav>
+            <span className="truncate text-xs font-medium text-muted-foreground sm:hidden">
+              Pariksha Portal
             </span>
           </div>
 

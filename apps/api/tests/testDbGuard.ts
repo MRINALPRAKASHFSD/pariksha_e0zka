@@ -23,6 +23,6 @@ export async function resetTestDatabase(): Promise<void> {
   assertTestDatabaseSafety();
   const prisma = getPrismaClient();
   await prisma.$executeRawUnsafe(
-    `TRUNCATE TABLE "AuditLog", "IntegrityEvent", "PreflightHandshake", "Grade", "Result", "ExamSubmission", "ExamAnswer", "ExamAttempt", "QuestionOption", "Question", "ProctoringPolicy", "AssignmentSubmission", "Assignment", "Exam", "Enrollment", "Course", "Session", "User" RESTART IDENTITY CASCADE`,
+    `TRUNCATE TABLE "AuditLog", "IntegrityEvent", "PreflightHandshake", "ExamRetakeReviewRequest", "ExamRetakeAuthorization", "GradeRevision", "Grade", "Result", "ExamSubmission", "ExamAnswer", "ExamAttempt", "QuestionOption", "Question", "ProctoringPolicy", "AssignmentSubmission", "Assignment", "Exam", "Enrollment", "Course", "Session", "User" RESTART IDENTITY CASCADE`,
   );
 }

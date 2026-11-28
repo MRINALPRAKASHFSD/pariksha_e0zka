@@ -1,12 +1,25 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowRight, BookOpen, FileText, GraduationCap, ScrollText, Users } from "lucide-react";
+import {
+  Activity,
+  ArrowRight,
+  BarChart3,
+  BookOpen,
+  FileText,
+  GraduationCap,
+  ScrollText,
+  Users,
+} from "lucide-react";
 import type { AdminDashboardStatsDto } from "@pariksha/shared";
 import { useAuth } from "@/context/auth-context";
 import { apiRequest } from "@/lib/api";
+import { formatAuditActionLabel } from "@/lib/examUi";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetricCard } from "@/components/ui/metric-card";
+import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function AdminDashboardPage() {
@@ -39,115 +52,80 @@ export function AdminDashboardPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Administrator Console</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Signed in as {user?.fullName} ({user?.email}). Live institutional academic &amp; user
-            metrics.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm">
-            <Link to="/admin/courses">
-              Courses &amp; Enrollments
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/users">Manage Users</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/admin/audit-logs">Audit Logs</Link>
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="Administrator Console"
+        description={`Signed in as ${user?.fullName ?? ""} (${user?.email ?? ""}). Live institutional academic, governance, and audit telemetry.`}
+        actions={
+          <>
+            <Button asChild size="sm">
+              <Link to="/admin/courses">
+                Courses &amp; Enrollments
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/analytics">
+                <BarChart3 className="h-4 w-4" />
+                Analytics
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/admin/system-health">
+                <Activity className="h-4 w-4" />
+                System Health
+              </Link>
+            </Button>
+          </>
+        }
+      />
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="destructive">{error}</Alert>}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Courses</CardTitle>
-            <BookOpen className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-16" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.courses.total ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? "Loading..."
-                : `${data?.courses.active ?? 0} Active · ${data?.courses.archived ?? 0} Archived`}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Users</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-16" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.users.total ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? "Loading..."
-                : `${data?.users.byRole.TEACHER ?? 0} Teachers · ${data?.users.byRole.STUDENT ?? 0} Students`}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Enrollments</CardTitle>
-            <GraduationCap className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-16" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.enrollments.active ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? "Loading..."
-                : `Active (${data?.enrollments.dropped ?? 0} dropped, ${data?.enrollments.completed ?? 0} completed)`}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Assignments</CardTitle>
-            <FileText className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-8 w-16" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.assignments.total ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">
-              {loading
-                ? "Loading..."
-                : `${data?.assignments.published ?? 0} Published · ${data?.assignments.submissions ?? 0} Submissions`}
-            </p>
-          </CardContent>
-        </Card>
+        <MetricCard
+          label="Courses"
+          icon={BookOpen}
+          loading={loading}
+          value={data?.courses.total ?? 0}
+          detail={
+            loading
+              ? "Loading..."
+              : `${data?.courses.active ?? 0} Active · ${data?.courses.archived ?? 0} Archived`
+          }
+        />
+        <MetricCard
+          label="Users"
+          icon={Users}
+          loading={loading}
+          value={data?.users.total ?? 0}
+          detail={
+            loading
+              ? "Loading..."
+              : `${data?.users.byRole.TEACHER ?? 0} Teachers · ${data?.users.byRole.STUDENT ?? 0} Students`
+          }
+        />
+        <MetricCard
+          label="Enrollments"
+          icon={GraduationCap}
+          loading={loading}
+          value={data?.enrollments.active ?? 0}
+          detail={
+            loading
+              ? "Loading..."
+              : `Active (${data?.enrollments.dropped ?? 0} dropped, ${data?.enrollments.completed ?? 0} completed)`
+          }
+        />
+        <MetricCard
+          label="Assignments"
+          icon={FileText}
+          loading={loading}
+          value={data?.assignments.total ?? 0}
+          detail={
+            loading
+              ? "Loading..."
+              : `${data?.assignments.published ?? 0} Published · ${data?.assignments.submissions ?? 0} Submissions`
+          }
+        />
       </div>
 
       {/* Recent Academic & Security Activity */}
@@ -170,15 +148,18 @@ export function AdminDashboardPage() {
           ) : data && data.recentActivity.length > 0 ? (
             <ul className="divide-y text-sm">
               {data.recentActivity.map((event) => (
-                <li key={event.id} className="flex items-center justify-between py-2.5 gap-3">
+                <li key={event.id} className="flex items-center justify-between gap-3 py-2.5">
                   <div className="min-w-0">
-                    <p className="font-medium truncate">{event.action}</p>
+                    <p className="truncate font-medium text-foreground">
+                      {formatAuditActionLabel(event.action)}
+                    </p>
                     <p className="text-xs text-muted-foreground">
+                      <span className="font-mono text-[11px]">{event.action}</span> ·{" "}
                       {event.entityType}
                       {event.entityId ? ` · ${event.entityId.slice(0, 8)}...` : ""}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex shrink-0 items-center gap-2">
                     <Badge variant="outline">{event.actorRole ?? "SYSTEM"}</Badge>
                     <span className="font-mono text-xs text-muted-foreground">
                       {new Date(event.createdAt).toLocaleString()}

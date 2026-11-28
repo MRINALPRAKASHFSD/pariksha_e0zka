@@ -27,8 +27,10 @@ if (isTest && fs.existsSync(testEnv)) {
   dotenv.config({ path: rootEnv, override: false });
 }
 
+const apiDir = path.resolve(__dirname, "..");
 const args = process.argv.slice(2);
 const result = spawnSync("npx", ["prisma", ...args], {
+  cwd: apiDir,
   stdio: "inherit",
   env: process.env,
 });

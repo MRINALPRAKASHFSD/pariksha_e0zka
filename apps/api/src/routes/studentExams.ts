@@ -25,8 +25,9 @@ import {
   type RecordIntegrityEventInput,
   type ResumeAttemptInput,
   type SaveExamAnswerResultDto,
+  type StudentAttemptHistoryItemDto,
   type StudentExamAttemptDto,
-  type StudentExamEligibilityStatus,
+  type StudentExamAttemptHistoryResponseDto,
   type StudentExamListItemDto,
   type StudentExamPreflightContextDto,
 } from "@pariksha/shared";
@@ -36,6 +37,11 @@ import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
 import { getPrismaClient } from "../lib/prisma.js";
 import { requireAuth, requireCsrf, requireRoles } from "../middleware/auth.js";
 import { validateBody, validateQuery } from "../middleware/errorAndValidation.js";
+import {
+  assertEligibleAndConsumeRetakeAuthorizationTx,
+  evaluateStudentExamEligibility,
+  toExamRetakePolicyDto,
+} from "../services/examEligibility.js";
 import { expireAttemptIfDue } from "../services/examExpirationWorker.js";
 import {
   emitAttemptFinalizedRealtime,
@@ -149,10 +155,11 @@ export function createStudentExamsRouter(): Router {
         answers: { select: { selectedOptionIds: true; subjectiveText: true } };
       };
     }>[];
+    retakeAuthorizations: Prisma.ExamRetakeAuthorizationGetPayload<object>[];
     defaultPolicy: Prisma.ProctoringPolicyGetPayload<object> | null;
     now: Date;
   }): Promise<StudentExamListItemDto> {
-    const { exam, attempts, defaultPolicy, now } = params;
+    const { exam, attempts, retakeAuthorizations, defaultPolicy, now } = params;
     const effectivePolicy = resolveEffectiveProctoringPolicy({
       examPolicy: exam.proctoringPolicy,
       defaultPolicy,
@@ -160,9 +167,6 @@ export function createStudentExamsRouter(): Router {
     });
     const preflight = evaluateProctoringPreflight(exam.allowUnproctoredDev, effectivePolicy);
 
-    const activeAttempt = attempts.find(
-      (a) => a.status === "IN_PROGRESS" || a.status === "PAUSED",
-    );
     const submittedAttempts = attempts
       .filter((a) => a.submission !== null)
       .sort((a, b) => b.attemptNumber - a.attemptNumber);
@@ -185,54 +189,14 @@ export function createStudentExamsRouter(): Router {
           })
         : null;
 
-    let eligibilityStatus: StudentExamEligibilityStatus = "AVAILABLE";
-    let eligibilityReason: string | null = null;
-    let canStart = false;
-    let canResume = false;
-
-    if (activeAttempt) {
-      if (exam.status === ExamStatus.CANCELLED) {
-        eligibilityStatus = "CANCELLED";
-        eligibilityReason = exam.cancellationReason ?? "Examination was cancelled by an administrator";
-      } else {
-        eligibilityStatus = "IN_PROGRESS";
-        canResume = true;
-      }
-    } else if (exam.status === ExamStatus.CANCELLED) {
-      eligibilityStatus = "CANCELLED";
-      eligibilityReason = exam.cancellationReason ?? "Examination was cancelled by an administrator";
-    } else if (!exam.isEnabled) {
-      eligibilityStatus = "DISABLED";
-      eligibilityReason = "Examination has been disabled by an administrator";
-    } else if (attempts.length >= exam.maxAttempts) {
-      eligibilityStatus = submittedAttempts.length > 0 ? "COMPLETED" : "ATTEMPTS_EXHAUSTED";
-      eligibilityReason =
-        submittedAttempts.length > 0
-          ? "Examination attempt completed and submitted"
-          : "Maximum allowed attempts reached";
-    } else if (exam.status === ExamStatus.COMPLETED) {
-      eligibilityStatus = "COMPLETED";
-      eligibilityReason = "Examination window has concluded";
-    } else if (exam.status === ExamStatus.PAUSED) {
-      eligibilityStatus = "PAUSED";
-      eligibilityReason = "New exam starts are temporarily paused by an administrator";
-    } else if (now < exam.windowStart || exam.status === ExamStatus.APPROVED) {
-      eligibilityStatus = "UPCOMING";
-      eligibilityReason =
-        exam.status === ExamStatus.APPROVED
-          ? "Exam is approved and awaiting activation"
-          : `Opens at ${exam.windowStart.toISOString()}`;
-    } else if (now > exam.windowEnd) {
-      eligibilityStatus = "WINDOW_CLOSED";
-      eligibilityReason = "Examination availability window has closed";
-    } else if (!preflight.canStartAttempt) {
-      eligibilityStatus = "PROCTORING_UNAVAILABLE";
-      eligibilityReason = preflight.blockingMessage;
-    } else if (exam.status === ExamStatus.ACTIVE) {
-      eligibilityStatus = preflight.requiresPreflightHandshake ? "PREFLIGHT_REQUIRED" : "AVAILABLE";
-      eligibilityReason = preflight.requiresPreflightHandshake ? preflight.bannerLabel : null;
-      canStart = true;
-    }
+    const eligibility = evaluateStudentExamEligibility({
+      exam,
+      attempts,
+      retakeAuthorizations,
+      preflight,
+      now,
+    });
+    const retakePolicy = toExamRetakePolicyDto(exam);
 
     return {
       id: exam.id,
@@ -248,19 +212,32 @@ export function createStudentExamsRouter(): Router {
       totalMarks: Number(exam.totalMarks),
       passingMarks: Number(exam.passingMarks),
       maxAttempts: exam.maxAttempts,
-      attemptsUsed: attempts.length,
+      isPracticeExam: exam.isPracticeExam,
+      retakePolicy,
+      attemptsUsed: eligibility.attemptsUsed,
+      attemptsRemaining: eligibility.attemptsRemaining,
+      hasPreviousAttempts: eligibility.hasPreviousAttempts,
       questionCount: exam._count.questions,
       windowStart: exam.windowStart.toISOString(),
       windowEnd: exam.windowEnd.toISOString(),
       serverNow: now.toISOString(),
       allowUnproctoredDev: exam.allowUnproctoredDev,
-      eligibilityStatus,
-      eligibilityReason,
-      canStart,
-      canResume,
-      activeAttemptId: activeAttempt?.id ?? null,
-      activeAttemptExpiresAt: activeAttempt ? activeAttempt.expiresAt.toISOString() : null,
+      eligibilityStatus: eligibility.status,
+      eligibilityReason: eligibility.retakeRestrictionReason ?? eligibility.eligibilityMessage,
+      eligibilityMessage: eligibility.eligibilityMessage,
+      canStart: eligibility.canStart,
+      canResume: eligibility.canResume,
+      canRetake: eligibility.canRetake,
+      requiresPreflight: eligibility.requiresPreflight,
+      activeAttemptId: eligibility.activeAttemptId,
+      activeAttemptStatus: eligibility.activeAttemptStatus,
+      activeAttemptExpiresAt: eligibility.activeAttemptExpiresAt,
+      latestAttemptStatus: eligibility.latestAttemptStatus,
+      latestSubmissionReason: eligibility.latestSubmissionReason,
+      latestReceiptCode: eligibility.latestReceiptCode,
+      retakeRestrictionReason: eligibility.retakeRestrictionReason,
       latestSubmission,
+      eligibility,
       preflight,
     };
   }
@@ -345,16 +322,22 @@ export function createStudentExamsRouter(): Router {
       ]);
 
       const examIds = exams.map((e) => e.id);
-      const attempts = examIds.length
-        ? await prisma.examAttempt.findMany({
-            where: { studentId: user.id, examId: { in: examIds } },
-            orderBy: { attemptNumber: "asc" },
-            include: {
-              submission: true,
-              answers: { select: { selectedOptionIds: true, subjectiveText: true } },
-            },
-          })
-        : [];
+      const [attempts, retakeAuthorizations] = examIds.length
+        ? await Promise.all([
+            prisma.examAttempt.findMany({
+              where: { studentId: user.id, examId: { in: examIds } },
+              orderBy: { attemptNumber: "asc" },
+              include: {
+                submission: true,
+                answers: { select: { selectedOptionIds: true, subjectiveText: true } },
+              },
+            }),
+            prisma.examRetakeAuthorization.findMany({
+              where: { studentId: user.id, examId: { in: examIds } },
+              orderBy: { createdAt: "asc" },
+            }),
+          ])
+        : [[], []];
 
       const attemptsByExam = new Map<string, typeof attempts>();
       for (const a of attempts) {
@@ -363,11 +346,19 @@ export function createStudentExamsRouter(): Router {
         attemptsByExam.set(a.examId, list);
       }
 
+      const authsByExam = new Map<string, typeof retakeAuthorizations>();
+      for (const auth of retakeAuthorizations) {
+        const list = authsByExam.get(auth.examId) ?? [];
+        list.push(auth);
+        authsByExam.set(auth.examId, list);
+      }
+
       const allItems = await Promise.all(
         exams.map((exam) =>
           buildStudentExamListItem({
             exam,
             attempts: attemptsByExam.get(exam.id) ?? [],
+            retakeAuthorizations: authsByExam.get(exam.id) ?? [],
             defaultPolicy,
             now,
           }),
@@ -380,15 +371,26 @@ export function createStudentExamsRouter(): Router {
           return (
             item.eligibilityStatus === "AVAILABLE" ||
             item.eligibilityStatus === "PREFLIGHT_REQUIRED" ||
+            item.eligibilityStatus === "RETAKE_AVAILABLE" ||
+            item.eligibilityStatus === "RETAKE_AUTHORIZED" ||
             item.eligibilityStatus === "PROCTORING_UNAVAILABLE" ||
-            item.eligibilityStatus === "PAUSED"
+            (item.eligibilityStatus === "PAUSED" && !item.canResume)
           );
         }
         if (query.filter === "upcoming") return item.eligibilityStatus === "UPCOMING";
-        if (query.filter === "in_progress") return item.eligibilityStatus === "IN_PROGRESS";
+        if (query.filter === "in_progress") {
+          return (
+            item.eligibilityStatus === "IN_PROGRESS" ||
+            (item.eligibilityStatus === "PAUSED" && item.canResume)
+          );
+        }
         if (query.filter === "completed") {
           return (
+            item.eligibilityStatus === "ALREADY_SUBMITTED" ||
+            item.eligibilityStatus === "AUTO_SUBMITTED" ||
+            item.eligibilityStatus === "RETAKE_RESTRICTED" ||
             item.eligibilityStatus === "COMPLETED" ||
+            item.eligibilityStatus === "EXPIRED" ||
             item.eligibilityStatus === "ATTEMPTS_EXHAUSTED" ||
             item.eligibilityStatus === "WINDOW_CLOSED" ||
             item.eligibilityStatus === "CANCELLED"
@@ -442,7 +444,7 @@ export function createStudentExamsRouter(): Router {
         throw forbidden("You are not actively enrolled in this course", "ENROLLMENT_REQUIRED");
       }
 
-      const [defaultPolicy, attempts] = await Promise.all([
+      const [defaultPolicy, attempts, retakeAuthorizations] = await Promise.all([
         prisma.proctoringPolicy.findFirst({
           where: { isInstitutionalDefault: true, examId: null },
         }),
@@ -454,15 +456,165 @@ export function createStudentExamsRouter(): Router {
             answers: { select: { selectedOptionIds: true, subjectiveText: true } },
           },
         }),
+        prisma.examRetakeAuthorization.findMany({
+          where: { examId: exam.id, studentId: user.id },
+          orderBy: { createdAt: "asc" },
+        }),
       ]);
 
       const dto = await buildStudentExamListItem({
         exam,
         attempts,
+        retakeAuthorizations,
         defaultPolicy,
         now: new Date(),
       });
       sendSuccess(res, dto);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:examId/attempts", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const examId = req.params.examId;
+      if (!isValidUuid(examId)) {
+        throw badRequest("Invalid exam identifier", "INVALID_ID");
+      }
+
+      const requestedStudentId =
+        typeof req.query.studentId === "string" ? req.query.studentId.trim() : undefined;
+      if (requestedStudentId && requestedStudentId !== user.id) {
+        throw forbidden(
+          "You cannot access another student's examination attempt history",
+          "ATTEMPT_FORBIDDEN",
+        );
+      }
+
+      await sweepStudentOverdueAttempts(user.id);
+      const prisma = getPrismaClient();
+
+      const exam = await prisma.exam.findUnique({
+        where: { id: examId },
+        include: {
+          course: { select: { id: true, code: true, title: true, isActive: true } },
+          proctoringPolicy: true,
+          _count: { select: { questions: true } },
+        },
+      });
+      if (!exam || !(STUDENT_VISIBLE_EXAM_STATUSES as readonly string[]).includes(exam.status)) {
+        throw notFound("Examination not found", "EXAM_NOT_FOUND");
+      }
+
+      const enrollment = await prisma.enrollment.findUnique({
+        where: { courseId_studentId: { courseId: exam.courseId, studentId: user.id } },
+      });
+      if (!enrollment || enrollment.status !== "ACTIVE" || !exam.course.isActive) {
+        throw forbidden("You are not actively enrolled in this course", "ENROLLMENT_REQUIRED");
+      }
+
+      const [defaultPolicy, attempts, retakeAuthorizations] = await Promise.all([
+        prisma.proctoringPolicy.findFirst({
+          where: { isInstitutionalDefault: true, examId: null },
+        }),
+        prisma.examAttempt.findMany({
+          where: { examId: exam.id, studentId: user.id },
+          orderBy: { attemptNumber: "desc" },
+          include: {
+            submission: true,
+            answers: { select: { selectedOptionIds: true, subjectiveText: true } },
+            result: true,
+          },
+        }),
+        prisma.examRetakeAuthorization.findMany({
+          where: { examId: exam.id, studentId: user.id },
+          orderBy: { createdAt: "asc" },
+        }),
+      ]);
+
+      const now = new Date();
+      const effectivePolicy = resolveEffectiveProctoringPolicy({
+        examPolicy: exam.proctoringPolicy,
+        defaultPolicy,
+        allowUnproctoredDev: exam.allowUnproctoredDev,
+      });
+      const preflight = evaluateProctoringPreflight(exam.allowUnproctoredDev, effectivePolicy);
+      const eligibility = evaluateStudentExamEligibility({
+        exam,
+        attempts: [...attempts].sort((a, b) => a.attemptNumber - b.attemptNumber),
+        retakeAuthorizations,
+        preflight,
+        now,
+      });
+
+      const historyItems: StudentAttemptHistoryItemDto[] = attempts.map((att) => {
+        const snapshotQuestions = Array.isArray(att.questionSnapshotJson)
+          ? att.questionSnapshotJson
+          : null;
+        const totalQuestions = snapshotQuestions
+          ? snapshotQuestions.length
+          : exam._count.questions;
+        const answeredCount = att.answers.filter((a) => {
+          const selected = Array.isArray(a.selectedOptionIds) ? a.selectedOptionIds : [];
+          return (
+            selected.length > 0 ||
+            Boolean(a.subjectiveText && a.subjectiveText.trim().length > 0)
+          );
+        }).length;
+
+        const isPublished = Boolean(att.result && att.result.isPublished);
+
+        return {
+          attemptId: att.id,
+          examId: att.examId,
+          attemptNumber: att.attemptNumber,
+          examVersion: att.examVersion,
+          status: att.status as StudentAttemptHistoryItemDto["status"],
+          submissionReason:
+            ((att.submission?.reason ??
+              att.finalizationReason) as StudentAttemptHistoryItemDto["submissionReason"]) ?? null,
+          startedAt: att.startedAt.toISOString(),
+          expiresAt: att.expiresAt.toISOString(),
+          submittedAt: att.submission?.submittedAt
+            ? att.submission.submittedAt.toISOString()
+            : att.submittedAt
+              ? att.submittedAt.toISOString()
+              : null,
+          answeredCount,
+          totalQuestions,
+          finalViolationCount: att.submission?.finalViolationCount ?? att.violationCount,
+          strikeThreshold: att.strikeThreshold,
+          receiptCode: att.submission?.receiptCode ?? null,
+          submissionId: att.submission?.id ?? null,
+          retakeAuthorized: att.retakeAuthorizationId !== null,
+          resultPublished: isPublished,
+          // Strictly hide unpublished scores and answer keys
+          publishedResult:
+            isPublished && att.result
+              ? {
+                  obtainedMarks: Number(att.result.obtainedMarks),
+                  totalMarks: Number(att.result.totalMarks),
+                  percentage: Number(att.result.percentage),
+                  passed: att.result.passed,
+                  publishedAt: att.result.publishedAt
+                    ? att.result.publishedAt.toISOString()
+                    : null,
+                }
+              : null,
+        };
+      });
+
+      const response: StudentExamAttemptHistoryResponseDto = {
+        examId: exam.id,
+        examTitle: exam.title,
+        courseCode: exam.course.code,
+        courseTitle: exam.course.title,
+        retakePolicy: toExamRetakePolicyDto(exam),
+        eligibility,
+        attempts: historyItems,
+      };
+      sendSuccess(res, response);
     } catch (error) {
       next(error);
     }
@@ -476,8 +628,9 @@ export function createStudentExamsRouter(): Router {
         throw badRequest("Invalid exam identifier", "INVALID_ID");
       }
 
+      await sweepStudentOverdueAttempts(user.id);
       const prisma = getPrismaClient();
-      const [exam, defaultPolicy] = await Promise.all([
+      const [exam, defaultPolicy, attempts, retakeAuthorizations] = await Promise.all([
         prisma.exam.findUnique({
           where: { id: examId },
           include: {
@@ -487,6 +640,25 @@ export function createStudentExamsRouter(): Router {
         }),
         prisma.proctoringPolicy.findFirst({
           where: { isInstitutionalDefault: true, examId: null },
+        }),
+        prisma.examAttempt.findMany({
+          where: { examId, studentId: user.id },
+          orderBy: { attemptNumber: "asc" },
+          include: {
+            submission: {
+              select: {
+                id: true,
+                receiptCode: true,
+                reason: true,
+                submittedAt: true,
+                finalViolationCount: true,
+              },
+            },
+          },
+        }),
+        prisma.examRetakeAuthorization.findMany({
+          where: { examId, studentId: user.id },
+          orderBy: { createdAt: "asc" },
         }),
       ]);
 
@@ -507,6 +679,13 @@ export function createStudentExamsRouter(): Router {
         allowUnproctoredDev: exam.allowUnproctoredDev,
       });
       const preflight = evaluateProctoringPreflight(exam.allowUnproctoredDev, resolved.policy);
+      const eligibility = evaluateStudentExamEligibility({
+        exam,
+        attempts,
+        retakeAuthorizations,
+        preflight,
+        now: new Date(),
+      });
 
       const context: StudentExamPreflightContextDto = {
         examId: exam.id,
@@ -519,6 +698,8 @@ export function createStudentExamsRouter(): Router {
         allowUnproctoredDev: exam.allowUnproctoredDev,
         policyVersion: resolved.version,
         policy: resolved.policy,
+        retakePolicy: toExamRetakePolicyDto(exam),
+        eligibility,
         preflight,
         privacyNotice:
           "Pariksha monitors local camera/screen-share track states, fullscreen/focus status, and clipboard actions as telemetry during monitored examinations. Raw webcam video or screen-share recordings are NOT recorded or uploaded by default.",
@@ -570,7 +751,10 @@ export function createStudentExamsRouter(): Router {
       if (!isValidUuid(examId)) {
         throw badRequest("Invalid exam identifier", "INVALID_ID");
       }
-      const startBody = (req.body ?? {}) as { preflightToken?: string };
+      const startBody = (req.body ?? {}) as {
+        preflightToken?: string;
+        confirmRetake?: boolean;
+      };
 
       await sweepStudentOverdueAttempts(user.id);
       const prisma = getPrismaClient();
@@ -787,12 +971,38 @@ export function createStudentExamsRouter(): Router {
           );
         }
 
-        const refreshedCount = await tx.examAttempt.count({
-          where: { examId: exam.id, studentId: user.id },
+        const terminalAttempts = await tx.examAttempt.findMany({
+          where: {
+            examId: exam.id,
+            studentId: user.id,
+            status: { notIn: ["IN_PROGRESS", "PAUSED"] },
+          },
+          orderBy: { attemptNumber: "asc" },
+          include: {
+            submission: {
+              select: {
+                id: true,
+                receiptCode: true,
+                reason: true,
+                submittedAt: true,
+                finalViolationCount: true,
+              },
+            },
+          },
         });
-        if (refreshedCount >= exam.maxAttempts) {
-          throw conflict("Maximum attempt limit reached for this examination", "ATTEMPT_LIMIT_REACHED");
-        }
+
+        const { consumedAuthorizationId } = await assertEligibleAndConsumeRetakeAuthorizationTx({
+          tx,
+          exam,
+          studentId: user.id,
+          terminalAttempts,
+          preflight,
+          now,
+          ipAddress: req.ip,
+          userAgent: req.get("user-agent") ?? null,
+        });
+
+        const refreshedCount = terminalAttempts.length;
 
         const durationDeadline = new Date(now.getTime() + exam.durationMinutes * 60_000);
         const expiresAt = new Date(Math.min(durationDeadline.getTime(), exam.windowEnd.getTime()));
@@ -822,6 +1032,7 @@ export function createStudentExamsRouter(): Router {
               ? consumedHandshake.fullscreenStatus === "GRANTED"
               : false,
             preflightHandshakeId: consumedHandshake?.id ?? null,
+            retakeAuthorizationId: consumedAuthorizationId,
             questionSnapshotJson: snapshots.questionSnapshot as unknown as Prisma.InputJsonValue,
             answerKeySnapshotJson: snapshots.answerKeySnapshot as unknown as Prisma.InputJsonValue,
             policySnapshotJson: snapshots.policySnapshot as unknown as Prisma.InputJsonValue,
@@ -855,6 +1066,9 @@ export function createStudentExamsRouter(): Router {
             metadata: {
               examId: exam.id,
               attemptNumber: createdAttempt.attemptNumber,
+              isRetake: createdAttempt.attemptNumber > 1,
+              confirmRetake: Boolean(startBody.confirmRetake),
+              retakeAuthorizationId: consumedAuthorizationId,
               expiresAt: createdAttempt.expiresAt.toISOString(),
               allowUnproctoredDev: exam.allowUnproctoredDev,
               policyVersion: resolvedPolicy.version,

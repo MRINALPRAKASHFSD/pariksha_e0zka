@@ -8,7 +8,9 @@ import type {
   IntegrityEventSource,
   IntegrityEventType,
   IntegritySeverity,
+  OfficialResultPolicy,
   QuestionType,
+  RetakeRestrictionCode,
   SubmissionReason,
   UserRole,
   UserStatus,
@@ -346,6 +348,24 @@ export interface QuestionDto {
   options: QuestionOptionDto[];
 }
 
+export interface ExamRetakePolicyDto {
+  maxAttempts: number;
+  isPracticeExam: boolean;
+  allowRetakeAfterManualSubmit: boolean;
+  allowRetakeAfterExpiration: boolean;
+  allowRetakeAfterViolation: boolean;
+  allowRetakeAfterTermination: boolean;
+  requireAdminRetakeAuthorization: boolean;
+  retakeCooldownMinutes: number;
+}
+
+export interface ExamGradingPolicyDto {
+  resultSelectionPolicy: OfficialResultPolicy;
+  partialCreditEnabled: boolean;
+  negativeMarkingEnabled: boolean;
+  allowReview: boolean;
+}
+
 export interface ExamSummaryDto {
   id: string;
   courseId: string;
@@ -361,6 +381,9 @@ export interface ExamSummaryDto {
   totalMarks: number;
   passingMarks: number;
   maxAttempts: number;
+  isPracticeExam: boolean;
+  retakePolicy: ExamRetakePolicyDto;
+  gradingPolicy: ExamGradingPolicyDto;
   isEnabled: boolean;
   allowUnproctoredDev: boolean;
   windowStart: string;
@@ -459,17 +482,67 @@ export interface StudentQuestionDto {
 }
 
 export type StudentExamEligibilityStatus =
+  | "NOT_ATTEMPTED"
   | "AVAILABLE"
   | "PREFLIGHT_REQUIRED"
   | "IN_PROGRESS"
   | "UPCOMING"
   | "PAUSED"
+  | "ALREADY_SUBMITTED"
+  | "AUTO_SUBMITTED"
+  | "RETAKE_AVAILABLE"
+  | "RETAKE_RESTRICTED"
+  | "RETAKE_AUTHORIZED"
   | "PROCTORING_UNAVAILABLE"
   | "DISABLED"
   | "WINDOW_CLOSED"
+  | "EXPIRED"
   | "ATTEMPTS_EXHAUSTED"
   | "COMPLETED"
   | "CANCELLED";
+
+export type StudentAttemptLifecycleState =
+  | "NOT_ATTEMPTED"
+  | "IN_PROGRESS"
+  | "PAUSED"
+  | "ALREADY_SUBMITTED"
+  | "AUTO_SUBMITTED"
+  | "RETAKE_AVAILABLE"
+  | "RETAKE_RESTRICTED"
+  | "RETAKE_AUTHORIZED"
+  | "ATTEMPTS_EXHAUSTED"
+  | "EXPIRED";
+
+export interface StudentExamEligibilityDto {
+  status: StudentExamEligibilityStatus;
+  attemptState: StudentAttemptLifecycleState;
+  hasPreviousAttempts: boolean;
+  attemptsUsed: number;
+  maxAttempts: number;
+  attemptsRemaining: number;
+  authorizedBonusAttempts: number;
+  canStart: boolean;
+  canResume: boolean;
+  canRetake: boolean;
+  requiresPreflight: boolean;
+  requiresRetakeConfirmation: boolean;
+  activeAttemptId: string | null;
+  activeAttemptStatus: AttemptStatus | null;
+  activeAttemptExpiresAt: string | null;
+  latestAttemptId: string | null;
+  latestAttemptNumber: number | null;
+  latestAttemptStatus: AttemptStatus | null;
+  latestSubmissionReason: SubmissionReason | null;
+  latestSubmittedAt: string | null;
+  latestViolationCount: number | null;
+  latestReceiptCode: string | null;
+  retakeRestrictionCode: RetakeRestrictionCode | null;
+  retakeRestrictionReason: string | null;
+  cooldownAvailableAt: string | null;
+  activeAuthorizationId: string | null;
+  activeAuthorizationExpiresAt: string | null;
+  eligibilityMessage: string;
+}
 
 export interface StudentExamListItemDto {
   id: string;
@@ -485,7 +558,11 @@ export interface StudentExamListItemDto {
   totalMarks: number;
   passingMarks: number;
   maxAttempts: number;
+  isPracticeExam: boolean;
+  retakePolicy: ExamRetakePolicyDto;
   attemptsUsed: number;
+  attemptsRemaining: number;
+  hasPreviousAttempts: boolean;
   questionCount: number;
   windowStart: string;
   windowEnd: string;
@@ -493,11 +570,20 @@ export interface StudentExamListItemDto {
   allowUnproctoredDev: boolean;
   eligibilityStatus: StudentExamEligibilityStatus;
   eligibilityReason: string | null;
+  eligibilityMessage: string;
   canStart: boolean;
   canResume: boolean;
+  canRetake: boolean;
+  requiresPreflight: boolean;
   activeAttemptId: string | null;
+  activeAttemptStatus: AttemptStatus | null;
   activeAttemptExpiresAt: string | null;
+  latestAttemptStatus: AttemptStatus | null;
+  latestSubmissionReason: SubmissionReason | null;
+  latestReceiptCode: string | null;
+  retakeRestrictionReason: string | null;
   latestSubmission: ExamSubmissionReceiptDto | null;
+  eligibility: StudentExamEligibilityDto;
   preflight: ProctoringPreflightStatus;
 }
 
@@ -587,6 +673,8 @@ export interface StudentExamPreflightContextDto {
   allowUnproctoredDev: boolean;
   policyVersion: number;
   policy: ProctoringPolicyConfig;
+  retakePolicy?: ExamRetakePolicyDto;
+  eligibility?: StudentExamEligibilityDto;
   preflight: ProctoringPreflightStatus;
   privacyNotice: string;
   browserLimitations: readonly string[];
@@ -715,10 +803,459 @@ export interface ExamSubmissionReceiptDto {
   receiptCode: string;
   status: AttemptStatus;
   reason: SubmissionReason;
+  finalViolationCount: number;
   startedAt: string;
   submittedAt: string;
   answeredCount: number;
   totalQuestions: number;
   totalMarks: number;
   allowUnproctoredDev: boolean;
+}
+
+export interface StudentAttemptHistoryItemDto {
+  attemptId: string;
+  examId: string;
+  attemptNumber: number;
+  examVersion: number;
+  status: AttemptStatus;
+  submissionReason: SubmissionReason | null;
+  startedAt: string;
+  expiresAt: string;
+  submittedAt: string | null;
+  answeredCount: number;
+  totalQuestions: number;
+  finalViolationCount: number;
+  strikeThreshold: number;
+  receiptCode: string | null;
+  submissionId: string | null;
+  retakeAuthorized: boolean;
+  resultPublished: boolean;
+  publishedResult: {
+    obtainedMarks: number;
+    totalMarks: number;
+    percentage: number;
+    passed: boolean;
+    publishedAt: string | null;
+  } | null;
+}
+
+export interface StudentExamAttemptHistoryResponseDto {
+  examId: string;
+  examTitle: string;
+  courseCode: string;
+  courseTitle: string;
+  retakePolicy: ExamRetakePolicyDto;
+  eligibility: StudentExamEligibilityDto;
+  attempts: StudentAttemptHistoryItemDto[];
+}
+
+export interface ExamRetakeAuthorizationDto {
+  id: string;
+  examId: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  authorizedById: string;
+  authorizedByName: string;
+  authorizedByEmail: string;
+  reason: string;
+  permittedAttempts: number;
+  consumedAttempts: number;
+  remainingAttempts: number;
+  bypassCooldown: boolean;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  revokedByName: string | null;
+  revokeReason: string | null;
+  status: "ACTIVE" | "CONSUMED" | "EXPIRED" | "REVOKED";
+  lastConsumedAt: string | null;
+  createdAt: string;
+}
+
+export interface ExamRetakeReviewRequestDto {
+  id: string;
+  examId: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  requestedById: string;
+  requestedByName: string;
+  reason: string;
+  status: "PENDING" | "APPROVED" | "DISMISSED";
+  resolutionNote: string | null;
+  resolvedByName: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+}
+
+export interface TeacherStudentAttemptOverviewDto {
+  student: {
+    id: string;
+    fullName: string;
+    email: string;
+    status: UserStatus;
+  };
+  totalAttempts: number;
+  finalizedAttempts: number;
+  activeAttempts: number;
+  manualSubmissions: number;
+  automaticSubmissions: number;
+  expiredSubmissions: number;
+  terminatedSubmissions: number;
+  totalViolations: number;
+  latestAttemptNumber: number | null;
+  latestStatus: AttemptStatus | null;
+  latestReason: SubmissionReason | null;
+  latestReceiptCode: string | null;
+  hasActiveRetakeAuthorization: boolean;
+  activeAuthorizedRemaining: number;
+  pendingReviewRequestId: string | null;
+  attempts: ExamAttemptSummaryDto[];
+}
+
+// Phase 6 — Grading, Results, Scorecards & Analytics DTOs
+export interface GradeRevisionDto {
+  id: string;
+  gradeId: string;
+  attemptId: string;
+  questionId: string;
+  editorId: string | null;
+  editorName: string | null;
+  previousMarks: number | null;
+  newMarks: number;
+  previousFeedback: string | null;
+  newFeedback: string | null;
+  isAutoGraded: boolean;
+  reason: string;
+  createdAt: string;
+}
+
+export interface AttemptQuestionGradeItemDto {
+  questionId: string;
+  orderIndex: number;
+  type: QuestionType;
+  prompt: string;
+  maxMarks: number;
+  negativeMarks: number;
+  options: Array<{
+    id: string;
+    label: string;
+    text: string;
+    isCorrect: boolean;
+  }>;
+  selectedOptionIds: string[];
+  textAnswer: string | null;
+  answered: boolean;
+  gradeId: string | null;
+  awardedMarks: number | null;
+  isAutoGraded: boolean;
+  feedback: string | null;
+  gradedByName: string | null;
+  gradedAt: string | null;
+  revisions: GradeRevisionDto[];
+}
+
+export interface TeacherAttemptGradingDetailDto {
+  attemptId: string;
+  examId: string;
+  examTitle: string;
+  courseCode: string;
+  attemptNumber: number;
+  status: AttemptStatus;
+  finalizationReason: SubmissionReason | null;
+  startedAt: string;
+  submittedAt: string | null;
+  violationCount: number;
+  strikeThreshold: number;
+  receiptCode: string | null;
+  student: {
+    id: string;
+    fullName: string;
+    email: string;
+  };
+  gradingPolicy: ExamGradingPolicyDto;
+  obtainedMarks: number;
+  totalMarks: number;
+  percentage: number;
+  passed: boolean;
+  pendingSubjectiveCount: number;
+  questions: AttemptQuestionGradeItemDto[];
+}
+
+export interface ExamGradingStudentRowDto {
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  attemptsCount: number;
+  officialAttemptId: string | null;
+  officialAttemptNumber: number | null;
+  officialStatus: AttemptStatus | null;
+  officialReceiptCode: string | null;
+  obtainedMarks: number;
+  totalMarks: number;
+  percentage: number;
+  passed: boolean;
+  pendingSubjectiveCount: number;
+  isPublished: boolean;
+  publishedAt: string | null;
+  violationCount: number;
+  attempts: Array<{
+    attemptId: string;
+    attemptNumber: number;
+    status: AttemptStatus;
+    finalizationReason: SubmissionReason | null;
+    submittedAt: string | null;
+    receiptCode: string | null;
+    obtainedMarks: number;
+    pendingSubjectiveCount: number;
+    violationCount: number;
+  }>;
+}
+
+export interface ExamGradingOverviewDto {
+  examId: string;
+  examTitle: string;
+  courseCode: string;
+  courseTitle: string;
+  totalMarks: number;
+  passingMarks: number;
+  resultsPublishedAt: string | null;
+  gradingPolicy: ExamGradingPolicyDto;
+  summary: {
+    totalStudentsWithAttempts: number;
+    finalizedAttemptsCount: number;
+    pendingSubjectiveGradingCount: number;
+    publishedResultsCount: number;
+    averagePercentage: number;
+    passRate: number;
+  };
+  students: ExamGradingStudentRowDto[];
+}
+
+export interface StudentPublishedResultItemDto {
+  resultId: string;
+  examId: string;
+  attemptId: string;
+  attemptNumber: number;
+  examTitle: string;
+  courseId: string;
+  courseCode: string;
+  courseTitle: string;
+  obtainedMarks: number;
+  totalMarks: number;
+  percentage: number;
+  passed: boolean;
+  passingMarks: number;
+  selectionPolicy: OfficialResultPolicy;
+  autoGradedMarks: number;
+  manualGradedMarks: number;
+  publishedAt: string;
+  receiptCode: string | null;
+  remarks: string | null;
+  allowReview: boolean;
+}
+
+export interface StudentScorecardQuestionDto {
+  questionId: string;
+  orderIndex: number;
+  type: QuestionType;
+  prompt: string;
+  maxMarks: number;
+  negativeMarks: number;
+  awardedMarks: number;
+  isAutoGraded: boolean;
+  feedback: string | null;
+  explanation: string | null;
+  selectedOptionIds: string[];
+  textAnswer: string | null;
+  options: Array<{
+    id: string;
+    label: string;
+    text: string;
+    isCorrect?: boolean;
+  }>;
+}
+
+export interface StudentPublishedResultDetailDto {
+  result: StudentPublishedResultItemDto;
+  gradingPolicy: ExamGradingPolicyDto;
+  attemptHistory: Array<{
+    attemptId: string;
+    attemptNumber: number;
+    status: AttemptStatus;
+    submissionReason: SubmissionReason | null;
+    submittedAt: string | null;
+    receiptCode: string | null;
+    obtainedMarks: number;
+    percentage: number;
+    isOfficialAttempt: boolean;
+  }>;
+  questions: StudentScorecardQuestionDto[];
+}
+
+export interface StudentPerformanceAnalyticsDto {
+  publishedExamsCount: number;
+  passedCount: number;
+  passRate: number;
+  averagePercentage: number;
+  highestPercentage: number;
+  lowestPercentage: number;
+  byCourse: Array<{
+    courseCode: string;
+    courseTitle: string;
+    examsCount: number;
+    averagePercentage: number;
+    passedCount: number;
+  }>;
+  trend: Array<{
+    examTitle: string;
+    courseCode: string;
+    percentage: number;
+    passed: boolean;
+    publishedAt: string;
+  }>;
+}
+
+export interface StudentResultsDashboardDto {
+  analytics: StudentPerformanceAnalyticsDto;
+  results: StudentPublishedResultItemDto[];
+}
+
+export interface ExamAnalyticsDto {
+  examId: string;
+  examTitle: string;
+  courseCode: string;
+  totalMarks: number;
+  passingMarks: number;
+  enrolledStudentsCount: number;
+  finalizedAttemptsCount: number;
+  officialResultsCount: number;
+  publishedResultsCount: number;
+  passCount: number;
+  failCount: number;
+  passRate: number;
+  meanPercentage: number;
+  medianPercentage: number;
+  highestPercentage: number;
+  lowestPercentage: number;
+  scoreDistribution: Array<{
+    bucket: string;
+    count: number;
+  }>;
+  submissionReasons: Array<{
+    reason: string;
+    count: number;
+  }>;
+  questionAnalytics: Array<{
+    questionId: string;
+    orderIndex: number;
+    type: QuestionType;
+    prompt: string;
+    maxMarks: number;
+    responsesCount: number;
+    averageMarks: number;
+    correctRate: number;
+  }>;
+}
+
+export interface TeacherCourseAnalyticsDto {
+  coursesCount: number;
+  examsCount: number;
+  finalizedAttemptsCount: number;
+  gradedAttemptsCount: number;
+  pendingSubjectiveCount: number;
+  publishedResultsCount: number;
+  overallPassRate: number;
+  overallMeanPercentage: number;
+  exams: Array<{
+    examId: string;
+    title: string;
+    courseCode: string;
+    status: ExamStatus;
+    finalizedAttemptsCount: number;
+    gradedAttemptsCount: number;
+    publishedResultsCount: number;
+    averagePercentage: number;
+    passRate: number;
+    pendingSubjectiveCount: number;
+  }>;
+}
+
+export interface AdminInstitutionalAnalyticsDto {
+  overview: {
+    totalCourses: number;
+    activeCourses: number;
+    totalStudents: number;
+    totalExams: number;
+    activeExams: number;
+    totalAttempts: number;
+    finalizedAttempts: number;
+    gradedAttempts: number;
+    publishedResults: number;
+    overallPassRate: number;
+    overallMeanPercentage: number;
+    totalIntegrityEvents: number;
+    totalStrikeEvents: number;
+  };
+  scoreDistribution: Array<{
+    bucket: string;
+    count: number;
+  }>;
+  submissionBreakdown: Array<{
+    reason: string;
+    count: number;
+  }>;
+  integrityBreakdown: Array<{
+    eventType: string;
+    totalCount: number;
+    strikeCount: number;
+  }>;
+  examPerformance: Array<{
+    examId: string;
+    title: string;
+    courseCode: string;
+    status: ExamStatus;
+    attemptsCount: number;
+    finalizedCount: number;
+    gradedCount: number;
+    publishedCount: number;
+    meanPercentage: number;
+    passRate: number;
+  }>;
+}
+
+export interface HistoricalGradingBackfillReportDto {
+  dryRun: boolean;
+  inspectedAttempts: number;
+  attemptsBackfilled: number;
+  skippedAlreadyIntact: number;
+  objectiveGradesCreated: number;
+  resultsCreated: number;
+  resultsPreservedPublished: number;
+  pendingSubjectiveItemsDetected: number;
+  flaggedAttempts: Array<{
+    attemptId: string;
+    examId: string;
+    attemptNumber: number;
+    reason: string;
+  }>;
+}
+
+export interface AdminSystemHealthDto {
+  status: "ok" | "degraded";
+  service: string;
+  timestamp: string;
+  uptimeSeconds: number;
+  nodeEnv: string;
+  database: {
+    connected: boolean;
+    latencyMs: number | null;
+  };
+  activeSessionsCount: number;
+  activeExamAttemptsCount: number;
+  malwareScannerConfigured: boolean;
+  malwareScannerRequired: boolean;
+  cookieSecure: boolean;
+  defaultPolicy: ProctoringPolicyConfig;
+  browserSecurityLimitations: readonly string[];
 }

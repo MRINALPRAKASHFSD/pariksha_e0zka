@@ -135,7 +135,10 @@ export function StudentExamPreflightPage() {
 
       const attempt = await apiRequest<StudentExamAttemptDto>(`/student/exams/${examId}/start`, {
         method: "POST",
-        body: JSON.stringify({ preflightToken: handshake.preflightToken }),
+        body: JSON.stringify({
+          preflightToken: handshake.preflightToken,
+          ...(context.eligibility?.canRetake ? { confirmRetake: true } : {}),
+        }),
       });
 
       const handedStreams = media.releaseStreamsForHandoff();
@@ -183,11 +186,20 @@ export function StudentExamPreflightPage() {
   }
 
   const policy = context.policy;
+  const eligibility = context.eligibility;
+  const ineligibleToLaunch = Boolean(
+    eligibility && !eligibility.canStart && !eligibility.canResume,
+  );
   const cameraReady = !policy.requireWebcam || media.state.cameraActive;
   const screenReady = !policy.requireScreenShare || media.state.screenShareActive;
   const fullscreenReady = !policy.requireFullscreen || media.state.fullscreenActive;
   const allChecksSatisfied =
-    connectivityOk && consentAccepted && cameraReady && screenReady && fullscreenReady;
+    !ineligibleToLaunch &&
+    connectivityOk &&
+    consentAccepted &&
+    cameraReady &&
+    screenReady &&
+    fullscreenReady;
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
@@ -212,6 +224,97 @@ export function StudentExamPreflightPage() {
           <Link to="/student/exams">Cancel &amp; Return</Link>
         </Button>
       </div>
+
+      {eligibility && !eligibility.canStart && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-base text-destructive">
+              <ShieldAlert className="h-5 w-5" />
+              {eligibility.canResume
+                ? "Active Examination Attempt Already In Progress"
+                : "Examination Attempt Restricted"}
+            </CardTitle>
+            <CardDescription>{eligibility.eligibilityMessage}</CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-wrap gap-2">
+            {eligibility.canResume && eligibility.activeAttemptId ? (
+              <Button
+                onClick={() => {
+                  media.stopAllMediaTracks();
+                  navigate(`/student/exams/${context.examId}/attempt/${eligibility.activeAttemptId}`, {
+                    replace: true,
+                  });
+                }}
+              >
+                Resume Active Attempt
+              </Button>
+            ) : (
+              <>
+                {eligibility.latestAttemptId && (
+                  <Button asChild variant="outline" size="sm">
+                    <Link to={`/student/exams/${context.examId}/attempt/${eligibility.latestAttemptId}`}>
+                      View Previous Receipt
+                    </Link>
+                  </Button>
+                )}
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/student/exams/${context.examId}/history`}>View Attempt History</Link>
+                </Button>
+              </>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {eligibility && eligibility.canRetake && (
+        <Card className="border-emerald-500/40 bg-emerald-500/5">
+          <CardContent className="flex items-start gap-3 pt-4 text-xs">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <div>
+              <p className="font-semibold text-foreground">
+                Authorized Repeat Attempt — Starting Attempt #{eligibility.attemptsUsed + 1}
+              </p>
+              <p className="mt-0.5 text-muted-foreground">
+                {eligibility.eligibilityMessage} Mandatory preflight verification is required before entering this retake.
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Guided 7-Step Readiness Bar */}
+      <Card>
+        <CardContent className="pt-4">
+          <ol
+            aria-label="Preflight checklist steps"
+            className="grid gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7"
+          >
+            {[
+              { step: 1, label: "Instructions", done: true },
+              { step: 2, label: "Camera", done: cameraReady },
+              { step: 3, label: "Screen Share", done: screenReady },
+              { step: 4, label: "Fullscreen", done: fullscreenReady },
+              { step: 5, label: "Network", done: connectivityOk },
+              { step: 6, label: "Consent", done: consentAccepted },
+              { step: 7, label: "Launch", done: allChecksSatisfied },
+            ].map((item) => (
+              <li
+                key={item.step}
+                className={`flex items-center gap-2 rounded-md border px-2.5 py-2 ${
+                  item.done
+                    ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                    : "border-border bg-muted/20 text-muted-foreground"
+                }`}
+              >
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border bg-background text-[11px] font-semibold">
+                  {item.step}
+                </span>
+                <span className="truncate font-medium">{item.label}</span>
+              </li>
+            ))}
+          </ol>
+        </CardContent>
+      </Card>
 
       {/* Policy Summary */}
       <Card>
@@ -378,6 +481,11 @@ export function StudentExamPreflightPage() {
                   {media.state.fullscreenActive ? "ACTIVE" : policy.requireFullscreen ? "REQUIRED" : "OPTIONAL"}
                 </Badge>
               </div>
+              {media.state.windowMaximizedOnly && policy.requireFullscreen && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen below.
+                </p>
+              )}
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1">
                   <Wifi className="h-3.5 w-3.5" /> Server Link
@@ -432,11 +540,17 @@ export function StudentExamPreflightPage() {
         </CardHeader>
         <CardContent className="space-y-3 text-xs text-muted-foreground">
           <p className="rounded-md border bg-muted/30 p-3 text-foreground">{context.privacyNotice}</p>
-          <ul className="list-disc space-y-1 pl-5">
-            {context.browserLimitations.map((limitation) => (
-              <li key={limitation}>{limitation}</li>
-            ))}
-          </ul>
+
+          <details className="rounded-md border bg-muted/20 px-3 py-2">
+            <summary className="cursor-pointer font-medium text-foreground">
+              Browser Technical Scope &amp; Limitations ({context.browserLimitations.length})
+            </summary>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+              {context.browserLimitations.map((limitation) => (
+                <li key={limitation}>{limitation}</li>
+              ))}
+            </ul>
+          </details>
 
           <label className="flex items-start gap-2.5 pt-2 text-sm text-foreground cursor-pointer">
             <input

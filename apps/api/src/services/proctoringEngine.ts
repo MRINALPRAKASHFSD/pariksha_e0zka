@@ -33,10 +33,12 @@ import {
   type FinalizeAttemptResult,
 } from "./examFinalization.js";
 import {
+  evaluateProctoringPreflight,
   resolveEffectivePolicyWithMeta,
   toIntegrityEventDto,
   toStudentAttemptDto,
 } from "./examSerialization.js";
+import { evaluateStudentExamEligibility } from "./examEligibility.js";
 
 const PREFLIGHT_TTL_SECONDS = 5 * 60;
 
@@ -131,7 +133,7 @@ export async function createPreflightHandshake(params: {
   userAgent?: string | null;
 }) {
   const prisma = getPrismaClient();
-  const [exam, defaultPolicy] = await Promise.all([
+  const [exam, defaultPolicy, attempts, retakeAuthorizations] = await Promise.all([
     prisma.exam.findUnique({
       where: { id: params.examId },
       include: {
@@ -141,6 +143,25 @@ export async function createPreflightHandshake(params: {
     }),
     prisma.proctoringPolicy.findFirst({
       where: { isInstitutionalDefault: true, examId: null },
+    }),
+    prisma.examAttempt.findMany({
+      where: { examId: params.examId, studentId: params.studentId },
+      orderBy: { attemptNumber: "asc" },
+      include: {
+        submission: {
+          select: {
+            id: true,
+            receiptCode: true,
+            reason: true,
+            submittedAt: true,
+            finalViolationCount: true,
+          },
+        },
+      },
+    }),
+    prisma.examRetakeAuthorization.findMany({
+      where: { examId: params.examId, studentId: params.studentId },
+      orderBy: { createdAt: "asc" },
     }),
   ]);
 
@@ -160,6 +181,23 @@ export async function createPreflightHandshake(params: {
     defaultPolicy,
     allowUnproctoredDev: exam.allowUnproctoredDev,
   });
+
+  const preflight = evaluateProctoringPreflight(exam.allowUnproctoredDev, resolved.policy);
+  const eligibility = evaluateStudentExamEligibility({
+    exam,
+    attempts,
+    retakeAuthorizations,
+    preflight,
+    now: new Date(),
+  });
+
+  if (!eligibility.canStart && !eligibility.canResume) {
+    const code =
+      eligibility.retakeRestrictionCode === "ATTEMPTS_EXHAUSTED"
+        ? "ATTEMPT_LIMIT_REACHED"
+        : eligibility.retakeRestrictionCode ?? "ATTEMPT_NOT_ELIGIBLE";
+    throw conflict(eligibility.eligibilityMessage, code, { eligibility });
+  }
 
   validatePreflightSubmissionAgainstPolicy({
     input: params.input,
@@ -257,21 +295,21 @@ export function evaluateEventRuleUnderPolicy(
         enabled: policy.detectFullscreenExit,
         countAsStrike: policy.detectFullscreenExit,
         confidence: IntegrityEventConfidence.OBSERVED,
-        defaultDescription: "Candidate exited fullscreen examination mode.",
+        defaultDescription: "Fullscreen mode exited.",
       };
     case IntegrityEventType.CAMERA_INTERRUPTED:
       return {
         enabled: policy.detectCameraInterruption,
         countAsStrike: policy.detectCameraInterruption,
         confidence: IntegrityEventConfidence.CLIENT_REPORTED,
-        defaultDescription: "Client reported webcam stream interruption or ended track.",
+        defaultDescription: "Camera stream interrupted.",
       };
     case IntegrityEventType.SCREEN_SHARE_INTERRUPTED:
       return {
         enabled: policy.detectScreenShareInterruption,
         countAsStrike: policy.detectScreenShareInterruption,
         confidence: IntegrityEventConfidence.CLIENT_REPORTED,
-        defaultDescription: "Client reported screen-sharing stream stopped or ended.",
+        defaultDescription: "Screen sharing stopped.",
       };
     case IntegrityEventType.COPY_ATTEMPT:
     case IntegrityEventType.PASTE_ATTEMPT:
@@ -373,6 +411,8 @@ interface LockedAttemptForIntegrity {
   isLocked: boolean;
   expiresAt: Date;
   startedAt: Date;
+  resumedAt: Date | null;
+  mediaGraceStartedAt: Date | null;
   violationCount: number;
   warningCount: number;
   strikeThreshold: number;
@@ -395,6 +435,12 @@ function parseSnapshotPolicy(raw: unknown): ProctoringPolicyConfig {
   };
 }
 
+function extractFocusCycle(meta: unknown): number | null {
+  if (!meta || typeof meta !== "object") return null;
+  const val = (meta as Record<string, unknown>).focusCycle;
+  return typeof val === "number" && Number.isFinite(val) ? val : null;
+}
+
 async function runProcessIntegrityEventTx(
   tx: Prisma.TransactionClient,
   input: ProcessIntegrityEventInput,
@@ -411,6 +457,8 @@ async function runProcessIntegrityEventTx(
       "isLocked",
       "expiresAt",
       "startedAt",
+      "resumedAt",
+      "mediaGraceStartedAt",
       "violationCount",
       "warningCount",
       "strikeThreshold",
@@ -446,12 +494,31 @@ async function runProcessIntegrityEventTx(
   });
 
   if (existingByClientId) {
-    const existingSub = await tx.examSubmission.findUnique({
-      where: { attemptId: attempt.id },
-      include: {
-        exam: { select: { title: true, totalMarks: true, allowUnproctoredDev: true, course: { select: { code: true, title: true } }, _count: { select: { questions: true } } } },
-      },
-    });
+    const [existingSub, existingAnswers] = await Promise.all([
+      tx.examSubmission.findUnique({
+        where: { attemptId: attempt.id },
+        include: {
+          exam: {
+            select: {
+              title: true,
+              totalMarks: true,
+              allowUnproctoredDev: true,
+              course: { select: { code: true, title: true } },
+              _count: { select: { questions: true } },
+            },
+          },
+        },
+      }),
+      tx.examAnswer.findMany({
+        where: { attemptId: attempt.id },
+        select: { selectedOptionIds: true, subjectiveText: true },
+      }),
+    ]);
+    const answeredCount = existingAnswers.filter((a) => {
+      const selected = Array.isArray(a.selectedOptionIds) ? a.selectedOptionIds : [];
+      return selected.length > 0 || Boolean(a.subjectiveText && a.subjectiveText.trim().length > 0);
+    }).length;
+
     const receipt = existingSub
       ? {
           submissionId: existingSub.id,
@@ -465,9 +532,10 @@ async function runProcessIntegrityEventTx(
           receiptCode: existingSub.receiptCode,
           status: attempt.status as AttemptStatus,
           reason: existingSub.reason as SubmissionReason,
+          finalViolationCount: existingSub.finalViolationCount,
           startedAt: attempt.startedAt.toISOString(),
           submittedAt: existingSub.submittedAt.toISOString(),
-          answeredCount: 0,
+          answeredCount,
           totalQuestions: existingSub.exam._count.questions,
           totalMarks: Number(existingSub.exam.totalMarks),
           allowUnproctoredDev: existingSub.exam.allowUnproctoredDev,
@@ -569,13 +637,17 @@ async function runProcessIntegrityEventTx(
   const confidence = (input.confidence as IntegrityEventConfidence) ?? rule.confidence;
   const description = (input.description ?? rule.defaultDescription).slice(0, 500);
 
-  // 5) Check deduplication within policy.dedupWindowSeconds AND active incident flags
+  // 5) Server-authoritative incident lifecycle & deduplication:
+  //    - Ongoing un-recovered media loss or continuous fullscreen loss counts once per incident.
+  //    - Explicit recovery (POST /resume or healthy state restoration setting attempt.resumedAt)
+  //      closes prior incidents immediately so subsequent violations count independently even if
+  //      within dedupWindowSeconds of the closed incident.
   let deduplicatedIntoId: string | null = null;
   let isDeduplicated = false;
   let incidentKey = `${dedupGroupKey}:${now.getTime()}`;
 
   if (rule.countAsStrike) {
-    // Same continuous media loss or same continuous heartbeat outage is one incident until recovered
+    // 5a) Ongoing un-recovered camera/screen-share interruption
     if (
       (input.eventType === IntegrityEventType.CAMERA_INTERRUPTED ||
         input.eventType === IntegrityEventType.SCREEN_SHARE_INTERRUPTED) &&
@@ -586,6 +658,7 @@ async function runProcessIntegrityEventTx(
           attemptId: attempt.id,
           dedupGroupKey: { in: ["CAMERA_LOSS", "SCREEN_SHARE_LOSS"] },
           countedAsStrike: true,
+          ...(attempt.resumedAt ? { occurredAt: { gt: attempt.resumedAt } } : {}),
         },
         orderBy: { occurredAt: "desc" },
       });
@@ -596,8 +669,35 @@ async function runProcessIntegrityEventTx(
       }
     }
 
+    // 5b) Ongoing un-recovered fullscreen exit (prevents repeated strikes during a single continuous exit)
+    if (
+      !isDeduplicated &&
+      input.eventType === IntegrityEventType.FULLSCREEN_EXIT &&
+      !attempt.fullscreenActive
+    ) {
+      const priorFullscreenStrike = await tx.integrityEvent.findFirst({
+        where: {
+          attemptId: attempt.id,
+          dedupGroupKey: { in: ["FULLSCREEN_LOSS", "FOCUS_LOSS"] },
+          countedAsStrike: true,
+          ...(attempt.resumedAt ? { occurredAt: { gt: attempt.resumedAt } } : {}),
+        },
+        orderBy: { occurredAt: "desc" },
+      });
+      if (priorFullscreenStrike) {
+        isDeduplicated = true;
+        deduplicatedIntoId = priorFullscreenStrike.id;
+        incidentKey = priorFullscreenStrike.incidentKey ?? incidentKey;
+      }
+    }
+
+    // 5c) Burst deduplication within dedupWindowSeconds for related events in the SAME open incident
     if (!isDeduplicated) {
-      const dedupCutoff = new Date(now.getTime() - policy.dedupWindowSeconds * 1000);
+      const windowCutoff = new Date(now.getTime() - policy.dedupWindowSeconds * 1000);
+      const effectiveCutoff = attempt.resumedAt
+        ? new Date(Math.max(windowCutoff.getTime(), attempt.resumedAt.getTime()))
+        : windowCutoff;
+
       const relatedGroups =
         dedupGroupKey === "FULLSCREEN_LOSS"
           ? ["FULLSCREEN_LOSS", "FOCUS_LOSS"]
@@ -610,15 +710,22 @@ async function runProcessIntegrityEventTx(
           attemptId: attempt.id,
           countedAsStrike: true,
           dedupGroupKey: { in: relatedGroups },
-          occurredAt: { gte: dedupCutoff },
+          occurredAt: { gte: effectiveCutoff },
         },
         orderBy: { occurredAt: "desc" },
       });
 
       if (recentRoot) {
-        isDeduplicated = true;
-        deduplicatedIntoId = recentRoot.id;
-        incidentKey = recentRoot.incidentKey ?? incidentKey;
+        const incomingCycle = extractFocusCycle(input.metadata);
+        const priorCycle = extractFocusCycle(recentRoot.metadata);
+        const isDistinctRecoveredFocusCycle =
+          incomingCycle !== null && priorCycle !== null && incomingCycle !== priorCycle;
+
+        if (!isDistinctRecoveredFocusCycle) {
+          isDeduplicated = true;
+          deduplicatedIntoId = recentRoot.id;
+          incidentKey = recentRoot.incidentKey ?? incidentKey;
+        }
       }
     }
   }
@@ -629,16 +736,16 @@ async function runProcessIntegrityEventTx(
   const warningIssued = countedAsStrike && !reachedThreshold;
   const nextWarningCount = warningIssued ? attempt.warningCount + 1 : attempt.warningCount;
 
-  const isMediaLossEvent =
-    input.eventType === IntegrityEventType.CAMERA_INTERRUPTED ||
-    input.eventType === IntegrityEventType.SCREEN_SHARE_INTERRUPTED;
+  const isCameraLossEvent =
+    input.eventType === IntegrityEventType.CAMERA_INTERRUPTED && policy.requireWebcam;
+  const isScreenLossEvent =
+    input.eventType === IntegrityEventType.SCREEN_SHARE_INTERRUPTED && policy.requireScreenShare;
+  const isFullscreenLossEvent =
+    input.eventType === IntegrityEventType.FULLSCREEN_EXIT && policy.requireFullscreen;
 
   const shouldPause =
     !reachedThreshold &&
-    policy.pauseOnMediaLoss &&
-    ((input.eventType === IntegrityEventType.CAMERA_INTERRUPTED && policy.requireWebcam) ||
-      (input.eventType === IntegrityEventType.SCREEN_SHARE_INTERRUPTED &&
-        policy.requireScreenShare));
+    ((policy.pauseOnMediaLoss && (isCameraLossEvent || isScreenLossEvent)) || isFullscreenLossEvent);
 
   const nextStatus: AttemptStatus = reachedThreshold
     ? AttemptStatus.AUTO_SUBMITTED
@@ -690,18 +797,18 @@ async function runProcessIntegrityEventTx(
       violationCount: nextViolationCount,
       warningCount: nextWarningCount,
       ...(input.eventType === IntegrityEventType.CAMERA_INTERRUPTED
-        ? { cameraActive: false, mediaLossActive: true }
+        ? { cameraActive: false, mediaLossActive: true, mediaGraceStartedAt: null }
         : {}),
       ...(input.eventType === IntegrityEventType.SCREEN_SHARE_INTERRUPTED
-        ? { screenShareActive: false, mediaLossActive: true }
+        ? { screenShareActive: false, mediaLossActive: true, mediaGraceStartedAt: null }
         : {}),
       ...(input.eventType === IntegrityEventType.FULLSCREEN_EXIT
         ? { fullscreenActive: false }
         : {}),
-      ...(isMediaLossEvent && shouldPause
+      ...(shouldPause
         ? {
             status: AttemptStatus.PAUSED,
-            pausedAt: now,
+            pausedAt: attempt.status === AttemptStatus.PAUSED ? undefined : now,
             pauseReason: input.eventType,
           }
         : {}),
@@ -895,6 +1002,7 @@ export async function processAttemptHeartbeat(params: {
 }): Promise<ExamHeartbeatResultDto> {
   const prisma = getPrismaClient();
   let finalizedExpired: FinalizeAttemptResult | null = null;
+  const sideOutcomes: ProcessIntegrityEventOutcome[] = [];
 
   const result = await prisma.$transaction(async (tx) => {
     const locked = await tx.$queryRaw<LockedAttemptForIntegrity[]>`
@@ -909,6 +1017,8 @@ export async function processAttemptHeartbeat(params: {
         "isLocked",
         "expiresAt",
         "startedAt",
+        "resumedAt",
+        "mediaGraceStartedAt",
         "violationCount",
         "warningCount",
         "strikeThreshold",
@@ -974,7 +1084,17 @@ export async function processAttemptHeartbeat(params: {
       (!policy.requireWebcam || params.input.cameraActive) &&
       (!policy.requireScreenShare || params.input.screenShareActive);
 
+    let effectiveStatus = attempt.status as AttemptStatus;
+    let effectivePauseReason = attempt.pauseReason;
+    let effectiveViolationCount = attempt.violationCount;
+    const effectiveStrikeThreshold = attempt.strikeThreshold;
+
     if (params.input.sequence > fullAttempt.lastHeartbeatSeq) {
+      const fullscreenRestoredWhileActive =
+        attempt.status === AttemptStatus.IN_PROGRESS &&
+        !attempt.fullscreenActive &&
+        params.input.fullscreenActive;
+
       await tx.examAttempt.update({
         where: { id: attempt.id },
         data: {
@@ -984,9 +1104,79 @@ export async function processAttemptHeartbeat(params: {
           cameraActive: params.input.cameraActive,
           screenShareActive: params.input.screenShareActive,
           fullscreenActive: params.input.fullscreenActive,
-          ...(mediaHealthy ? { lastMediaHeartbeatAt: now, mediaLossActive: false } : {}),
+          ...(fullscreenRestoredWhileActive ? { resumedAt: now } : {}),
+          ...(mediaHealthy
+            ? { lastMediaHeartbeatAt: now, mediaLossActive: false, mediaGraceStartedAt: null }
+            : {}),
         },
       });
+
+      // Server fail-safe: if an IN_PROGRESS attempt previously had fullscreen active and a newer
+      // heartbeat reports fullscreen inactive without a client FULLSCREEN_EXIT event having
+      // paused/recorded it yet, process FULLSCREEN_EXIT atomically instead of silently dropping it.
+      if (
+        effectiveStatus === AttemptStatus.IN_PROGRESS &&
+        policy.requireFullscreen &&
+        policy.detectFullscreenExit &&
+        attempt.fullscreenActive &&
+        !params.input.fullscreenActive
+      ) {
+        const fsOutcome = await runProcessIntegrityEventTx(tx, {
+          attemptId: attempt.id,
+          studentId: params.studentId,
+          clientEventId: `hb-fs-exit-${attempt.id}-${params.input.sequence}`,
+          eventType: IntegrityEventType.FULLSCREEN_EXIT,
+          source: IntegrityEventSource.SERVER_HEARTBEAT,
+          confidence: IntegrityEventConfidence.CLIENT_REPORTED,
+          description: "Fullscreen mode exited (detected via proctoring heartbeat).",
+          actorId: params.studentId,
+          actorRole: "STUDENT",
+        });
+        sideOutcomes.push(fsOutcome);
+        effectiveStatus = fsOutcome.dto.attemptStatus;
+        effectivePauseReason = fsOutcome.dto.pauseReason;
+        effectiveViolationCount = fsOutcome.dto.violationCount;
+      }
+
+      // Server fail-safe for media heartbeat grace window when monitorMediaHeartbeat is enabled
+      if (
+        effectiveStatus === AttemptStatus.IN_PROGRESS &&
+        policy.monitorMediaHeartbeat &&
+        !mediaHealthy &&
+        !attempt.mediaLossActive
+      ) {
+        const graceMs = Math.max(0, policy.mediaGraceSeconds) * 1000;
+        const graceStart = attempt.mediaGraceStartedAt ?? now;
+        if (!attempt.mediaGraceStartedAt && graceMs > 0) {
+          await tx.examAttempt.update({
+            where: { id: attempt.id },
+            data: { mediaGraceStartedAt: graceStart },
+          });
+        } else if (now.getTime() - graceStart.getTime() >= graceMs) {
+          const mediaEventType =
+            policy.requireWebcam && !params.input.cameraActive
+              ? IntegrityEventType.CAMERA_INTERRUPTED
+              : IntegrityEventType.SCREEN_SHARE_INTERRUPTED;
+          const mediaOutcome = await runProcessIntegrityEventTx(tx, {
+            attemptId: attempt.id,
+            studentId: params.studentId,
+            clientEventId: `hb-media-loss-${attempt.id}-${params.input.sequence}`,
+            eventType: mediaEventType,
+            source: IntegrityEventSource.SERVER_HEARTBEAT,
+            confidence: IntegrityEventConfidence.CLIENT_REPORTED,
+            description:
+              mediaEventType === IntegrityEventType.CAMERA_INTERRUPTED
+                ? "Camera stream inactive past configured media grace period."
+                : "Screen sharing stream inactive past configured media grace period.",
+            actorId: params.studentId,
+            actorRole: "STUDENT",
+          });
+          sideOutcomes.push(mediaOutcome);
+          effectiveStatus = mediaOutcome.dto.attemptStatus;
+          effectivePauseReason = mediaOutcome.dto.pauseReason;
+          effectiveViolationCount = mediaOutcome.dto.violationCount;
+        }
+      }
     } else {
       await tx.examAttempt.update({
         where: { id: attempt.id },
@@ -1006,15 +1196,15 @@ export async function processAttemptHeartbeat(params: {
       expired: false as const,
       dto: {
         attemptId: attempt.id,
-        status: attempt.status as AttemptStatus,
+        status: effectiveStatus,
         sequence: Math.max(params.input.sequence, fullAttempt.lastHeartbeatSeq),
         serverNow: now.toISOString(),
         expiresAt: attempt.expiresAt.toISOString(),
         remainingSeconds,
-        paused: attempt.status === AttemptStatus.PAUSED,
-        pauseReason: attempt.pauseReason,
-        violationCount: attempt.violationCount,
-        strikeThreshold: attempt.strikeThreshold,
+        paused: effectiveStatus === AttemptStatus.PAUSED,
+        pauseReason: effectivePauseReason,
+        violationCount: effectiveViolationCount,
+        strikeThreshold: effectiveStrikeThreshold,
         policyVersion: attempt.policyVersion,
       } satisfies ExamHeartbeatResultDto,
     };
@@ -1025,6 +1215,10 @@ export async function processAttemptHeartbeat(params: {
     throw conflict("Attempt expired prior to heartbeat", "ATTEMPT_EXPIRED", {
       receipt: (finalizedExpired as FinalizeAttemptResult).receipt,
     });
+  }
+
+  for (const out of sideOutcomes) {
+    emitProctoringOutcomeRealtime(out);
   }
 
   return result.dto;
@@ -1054,6 +1248,8 @@ export async function resumeProctoredAttempt(params: {
         "isLocked",
         "expiresAt",
         "startedAt",
+        "resumedAt",
+        "mediaGraceStartedAt",
         "violationCount",
         "warningCount",
         "strikeThreshold",
@@ -1137,6 +1333,7 @@ export async function resumeProctoredAttempt(params: {
         resumedAt: now,
         lastHeartbeatAt: now,
         lastMediaHeartbeatAt: now,
+        mediaGraceStartedAt: null,
         mediaLossActive: false,
         heartbeatOutageActive: false,
         cameraActive: params.input.cameraActive,

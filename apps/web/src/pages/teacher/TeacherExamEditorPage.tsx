@@ -25,12 +25,14 @@ import {
   type IntegrityEventDto,
   type QuestionDto,
   type QuestionImportResultDto,
+  type TeacherStudentAttemptOverviewDto,
 } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { useToast } from "@/context/toast-context";
 import {
   formatDateTimeShort,
   formatQuestionTypeLabel,
+  formatSubmissionReasonLabel,
   fromDateTimeLocalValue,
   getAttemptStatusBadgeVariant,
   getExamStatusBadgeVariant,
@@ -39,11 +41,28 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ExamGradingWorkspace } from "@/components/ExamGradingWorkspace";
+import { ExamAnalyticsPanel } from "@/components/ExamAnalyticsPanel";
 
-type EditorTab = "settings" | "questions" | "import" | "preview" | "attempts" | "integrity";
+type EditorTab =
+  | "settings"
+  | "questions"
+  | "import"
+  | "preview"
+  | "attempts"
+  | "grading"
+  | "analytics"
+  | "integrity";
 
 interface OptionDraft {
   text: string;
@@ -75,6 +94,7 @@ export function TeacherExamEditorPage() {
 
   const [exam, setExam] = useState<ExamDetailDto | null>(null);
   const [attempts, setAttempts] = useState<ExamAttemptSummaryDto[]>([]);
+  const [studentOverview, setStudentOverview] = useState<TeacherStudentAttemptOverviewDto[]>([]);
   const [integrityEvents, setIntegrityEvents] = useState<IntegrityEventDto[]>([]);
   const [tab, setTab] = useState<EditorTab>("questions");
   const [loading, setLoading] = useState(true);
@@ -87,11 +107,17 @@ export function TeacherExamEditorPage() {
   const [durationMinutes, setDurationMinutes] = useState("60");
   const [passingMarks, setPassingMarks] = useState("0");
   const [maxAttempts, setMaxAttempts] = useState("1");
+  const [isPracticeExam, setIsPracticeExam] = useState(false);
   const [windowStart, setWindowStart] = useState("");
   const [windowEnd, setWindowEnd] = useState("");
   const [shuffleQuestions, setShuffleQuestions] = useState(false);
   const [shuffleOptions, setShuffleOptions] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
+
+  // Teacher Retake Review Request dialog state
+  const [reviewStudent, setReviewStudent] = useState<TeacherStudentAttemptOverviewDto | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   // Question builder form state
   const [editingQuestionId, setEditingQuestionId] = useState<string | null>(null);
@@ -120,6 +146,7 @@ export function TeacherExamEditorPage() {
     setDurationMinutes(String(detail.durationMinutes));
     setPassingMarks(String(detail.passingMarks));
     setMaxAttempts(String(detail.maxAttempts));
+    setIsPracticeExam(detail.retakePolicy.isPracticeExam);
     setWindowStart(toDateTimeLocalValue(detail.windowStart));
     setWindowEnd(toDateTimeLocalValue(detail.windowEnd));
     setShuffleQuestions(detail.shuffleQuestions);
@@ -131,14 +158,18 @@ export function TeacherExamEditorPage() {
     if (showSkeleton) setLoading(true);
     setError(null);
     try {
-      const [detail, attemptList, integrityEventsList] = await Promise.all([
+      const [detail, attemptList, integrityEventsList, overviewBundle] = await Promise.all([
         apiRequest<ExamDetailDto>(`/teacher/exams/${id}`),
         apiRequest<ExamAttemptSummaryDto[]>(`/teacher/exams/${id}/attempts`),
         apiRequest<IntegrityEventDto[]>(`/teacher/exams/${id}/integrity-events`),
+        apiRequest<{ students: TeacherStudentAttemptOverviewDto[] }>(
+          `/teacher/exams/${id}/student-attempt-history`,
+        ),
       ]);
       setExam(detail);
       setAttempts(attemptList);
       setIntegrityEvents(integrityEventsList);
+      setStudentOverview(overviewBundle.students);
       syncSettingsFromExam(detail);
     } catch (err) {
       setError(err instanceof ApiClientError ? err.message : "Failed to load examination.");
@@ -196,6 +227,7 @@ export function TeacherExamEditorPage() {
           durationMinutes: Number(durationMinutes),
           passingMarks: Number(passingMarks),
           maxAttempts: Number(maxAttempts),
+          isPracticeExam,
           windowStart: fromDateTimeLocalValue(windowStart),
           windowEnd: fromDateTimeLocalValue(windowEnd),
           shuffleQuestions,
@@ -415,6 +447,35 @@ export function TeacherExamEditorPage() {
     }
   };
 
+  const handleSubmitRetakeReviewRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!exam || !reviewStudent) return;
+    setSubmittingReview(true);
+    try {
+      await apiRequest(`/teacher/exams/${exam.id}/retake-review-requests`, {
+        method: "POST",
+        body: JSON.stringify({
+          studentId: reviewStudent.student.id,
+          reason: reviewReason.trim(),
+        }),
+      });
+      setReviewStudent(null);
+      setReviewReason("");
+      pushToast({
+        title: "Review request sent to administration",
+        description: "Only an institutional administrator can authorize a retake.",
+      });
+      await loadExam();
+    } catch (err) {
+      pushToast({
+        title: "Could not submit review request",
+        description: err instanceof ApiClientError ? err.message : "Request failed.",
+      });
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl space-y-4">
@@ -516,6 +577,8 @@ export function TeacherExamEditorPage() {
             ["settings", "Exam Settings"],
             ["preview", "Student Preview"],
             ["attempts", `Attempts & Submissions (${attempts.length})`],
+            ["grading", "Grading & Results"],
+            ["analytics", "Analytics"],
             ["integrity", `Integrity Events (${integrityEvents.length})`],
           ] as Array<[EditorTab, string]>
         ).map(([key, label]) => (
@@ -656,6 +719,21 @@ export function TeacherExamEditorPage() {
                   />
                   Shuffle option order
                 </label>
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    disabled={!isEditable}
+                    checked={isPracticeExam}
+                    onChange={(e) => setIsPracticeExam(e.target.checked)}
+                  />
+                  Practice / Multi-Attempt Examination Proposal
+                </label>
+              </div>
+
+              <div className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+                <strong>Institutional Retake Policy (Read-Only):</strong> Violation auto-submission blocks retakes:{" "}
+                <strong>{exam.retakePolicy.allowRetakeAfterViolation ? "No" : "Yes"}</strong> · Manual-submit retakes:{" "}
+                <strong>{exam.retakePolicy.allowRetakeAfterManualSubmit ? "Allowed" : "Disabled"}</strong>. Institutional retake restrictions and student retake authorizations are controlled exclusively by administrators.
               </div>
 
               {isEditable && (
@@ -1239,63 +1317,193 @@ export function TeacherExamEditorPage() {
       )}
 
       {tab === "attempts" && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Student Attempts &amp; Submission History</CardTitle>
-            <CardDescription>
-              Read-only view of authorized attempts and immutable receipts for this examination.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {attempts.length === 0 ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">
-                No student attempts recorded yet.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-sm">
-                  <thead className="border-b text-xs text-muted-foreground">
-                    <tr>
-                      <th className="py-2 pr-3">Student</th>
-                      <th className="py-2 pr-3">Attempt</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Progress</th>
-                      <th className="py-2 pr-3">Started / Submitted</th>
-                      <th className="py-2">Receipt</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {attempts.map((a) => (
-                      <tr key={a.id} className="border-b last:border-0">
-                        <td className="py-2.5 pr-3">
-                          <div className="font-medium">{a.student.fullName}</div>
-                          <div className="text-xs text-muted-foreground">{a.student.email}</div>
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs">
-                          #{a.attemptNumber} (v{a.examVersion})
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <Badge variant={getAttemptStatusBadgeVariant(a.status)}>
-                            {a.status}
-                          </Badge>
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs">
-                          {a.answeredCount} / {a.questionCount} answered
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs text-muted-foreground">
-                          <div>Start: {formatDateTimeShort(a.startedAt)}</div>
-                          <div>End: {formatDateTimeShort(a.submittedAt ?? a.expiresAt)}</div>
-                        </td>
-                        <td className="py-2.5 font-mono text-xs">{a.receiptCode ?? "—"}</td>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader>
+              <CardTitle>Course Candidate Attempt Summary</CardTitle>
+              <CardDescription>
+                Course-scoped roll-up of total, manual, and automatic submissions, violation counts, and retake authorization status. Instructors may request administrative review but cannot override retake restrictions directly.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {studentOverview.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No enrolled students or attempts found for this course.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b text-xs text-muted-foreground">
+                      <tr>
+                        <th className="py-2 pr-3">Student</th>
+                        <th className="py-2 pr-3">Total / Finalized</th>
+                        <th className="py-2 pr-3">Manual / Auto</th>
+                        <th className="py-2 pr-3">Violations</th>
+                        <th className="py-2 pr-3">Retake Status</th>
+                        <th className="py-2 pr-3">Latest Receipt</th>
+                        <th className="py-2">Review</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
+                    </thead>
+                    <tbody>
+                      {studentOverview.map((row) => (
+                        <tr key={row.student.id} className="border-b last:border-0">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-medium">{row.student.fullName}</div>
+                            <div className="text-xs text-muted-foreground">{row.student.email}</div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            {row.totalAttempts} total · {row.finalizedAttempts} finalized
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            {row.manualSubmissions} manual · {row.automaticSubmissions} auto
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            <span className={row.totalViolations > 0 ? "text-destructive font-semibold" : ""}>
+                              {row.totalViolations}
+                            </span>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            {row.hasActiveRetakeAuthorization ? (
+                              <Badge variant="success">
+                                Admin Authorized ({row.activeAuthorizedRemaining})
+                              </Badge>
+                            ) : row.pendingReviewRequestId ? (
+                              <Badge variant="warning">Admin Review Pending</Badge>
+                            ) : row.latestReason ? (
+                              <span className="text-muted-foreground">
+                                {formatSubmissionReasonLabel(row.latestReason)}
+                              </span>
+                            ) : (
+                              <span className="text-muted-foreground">Not attempted</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-3 font-mono text-xs">
+                            {row.latestReceiptCode ?? "—"}
+                          </td>
+                          <td className="py-2.5">
+                            {row.finalizedAttempts > 0 &&
+                              row.activeAttempts === 0 &&
+                              !row.hasActiveRetakeAuthorization &&
+                              !row.pendingReviewRequestId && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => {
+                                    setReviewStudent(row);
+                                    setReviewReason("");
+                                  }}
+                                >
+                                  Request Admin Review
+                                </Button>
+                              )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Student Attempts &amp; Submission History</CardTitle>
+              <CardDescription>
+                Read-only view of authorized attempts and immutable receipts for this examination.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {attempts.length === 0 ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">
+                  No student attempts recorded yet.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b text-xs text-muted-foreground">
+                      <tr>
+                        <th className="py-2 pr-3">Student</th>
+                        <th className="py-2 pr-3">Attempt</th>
+                        <th className="py-2 pr-3">Status</th>
+                        <th className="py-2 pr-3">Progress</th>
+                        <th className="py-2 pr-3">Started / Submitted</th>
+                        <th className="py-2">Receipt</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {attempts.map((a) => (
+                        <tr key={a.id} className="border-b last:border-0">
+                          <td className="py-2.5 pr-3">
+                            <div className="font-medium">{a.student.fullName}</div>
+                            <div className="text-xs text-muted-foreground">{a.student.email}</div>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            #{a.attemptNumber} (v{a.examVersion})
+                          </td>
+                          <td className="py-2.5 pr-3">
+                            <Badge variant={getAttemptStatusBadgeVariant(a.status)}>
+                              {a.status}
+                            </Badge>
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs">
+                            {a.answeredCount} / {a.questionCount} answered
+                          </td>
+                          <td className="py-2.5 pr-3 text-xs text-muted-foreground">
+                            <div>Start: {formatDateTimeShort(a.startedAt)}</div>
+                            <div>End: {formatDateTimeShort(a.submittedAt ?? a.expiresAt)}</div>
+                          </td>
+                          <td className="py-2.5 font-mono text-xs">{a.receiptCode ?? "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          <Dialog open={reviewStudent !== null} onOpenChange={(open) => !open && setReviewStudent(null)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Request Administrator Retake Review</DialogTitle>
+                <DialogDescription>
+                  Submit a formal justification for an administrator to review {reviewStudent?.student.fullName}&apos;s retake eligibility.
+                </DialogDescription>
+              </DialogHeader>
+              <form onSubmit={(e) => void handleSubmitRetakeReviewRequest(e)} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="teacher-review-reason">Review Justification</Label>
+                  <textarea
+                    id="teacher-review-reason"
+                    rows={3}
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    placeholder="Document verified classroom or technical observation for admin review..."
+                    value={reviewReason}
+                    onChange={(e) => setReviewReason(e.target.value)}
+                    required
+                    minLength={5}
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="outline" onClick={() => setReviewStudent(null)}>
+                    Cancel
+                  </Button>
+                  <Button type="submit" disabled={submittingReview}>
+                    {submittingReview ? "Sending..." : "Send Review Request"}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
       )}
+
+      {tab === "grading" && id && (
+        <ExamGradingWorkspace examId={id} rolePrefix="teacher" onExamMutated={loadExam} />
+      )}
+
+      {tab === "analytics" && id && <ExamAnalyticsPanel examId={id} rolePrefix="teacher" />}
 
       {tab === "integrity" && (
         <Card>

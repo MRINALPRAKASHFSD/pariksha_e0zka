@@ -9,7 +9,7 @@ import {
   KeyRound,
   Users,
 } from "lucide-react";
-import type { TeacherDashboardStatsDto } from "@pariksha/shared";
+import type { TeacherCourseAnalyticsDto, TeacherDashboardStatsDto } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function TeacherDashboardPage() {
   const [data, setData] = useState<TeacherDashboardStatsDto | null>(null);
+  const [examAnalytics, setExamAnalytics] = useState<TeacherCourseAnalyticsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,8 +27,14 @@ export function TeacherDashboardPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const res = await apiRequest<TeacherDashboardStatsDto>("/teacher/dashboard");
-        if (active) setData(res);
+        const [res, analyticsRes] = await Promise.all([
+          apiRequest<TeacherDashboardStatsDto>("/teacher/dashboard"),
+          apiRequest<TeacherCourseAnalyticsDto>("/teacher/exams/analytics").catch(() => null),
+        ]);
+        if (active) {
+          setData(res);
+          setExamAnalytics(analyticsRes);
+        }
       } catch (err) {
         if (active) {
           setError(err instanceof ApiClientError ? err.message : "Failed to load teacher portal.");
@@ -224,6 +231,71 @@ export function TeacherDashboardPage() {
           </CardContent>
         </Card>
       </div>
+
+      {examAnalytics && examAnalytics.exams.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Course Examination Analytics &amp; Grading Queue</CardTitle>
+            <CardDescription>
+              {examAnalytics.publishedResultsCount > 0
+                ? `Published mean ${examAnalytics.overallMeanPercentage.toFixed(1)}% · Pass rate ${examAnalytics.overallPassRate.toFixed(1)}% across ${examAnalytics.publishedResultsCount} published result(s)`
+                : "Mean score: N/A · Pass rate: N/A (0 published results)"}{" "}
+              · {examAnalytics.finalizedAttemptsCount} finalized attempt(s) ·{" "}
+              {examAnalytics.gradedAttemptsCount} auto/partially graded ·{" "}
+              {examAnalytics.pendingSubjectiveCount} pending subjective
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b text-xs text-muted-foreground">
+                  <tr>
+                    <th className="py-2 pr-3">Examination</th>
+                    <th className="py-2 pr-3">Course</th>
+                    <th className="py-2 pr-3">Finalized</th>
+                    <th className="py-2 pr-3">Graded</th>
+                    <th className="py-2 pr-3">Published</th>
+                    <th className="py-2 pr-3">Mean Score</th>
+                    <th className="py-2 pr-3">Pass Rate</th>
+                    <th className="py-2">Pending Subjective</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {examAnalytics.exams.map((ex) => (
+                    <tr key={ex.examId} className="border-b last:border-0">
+                      <td className="py-2.5 pr-3 font-medium">
+                        <Link
+                          to={`/teacher/exams/${ex.examId}`}
+                          className="text-primary hover:underline"
+                        >
+                          {ex.title}
+                        </Link>
+                      </td>
+                      <td className="py-2.5 pr-3 text-xs text-muted-foreground">{ex.courseCode}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">{ex.finalizedAttemptsCount}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">{ex.gradedAttemptsCount}</td>
+                      <td className="py-2.5 pr-3 tabular-nums">{ex.publishedResultsCount}</td>
+                      <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
+                        {ex.publishedResultsCount > 0 ? `${ex.averagePercentage.toFixed(1)}%` : "N/A"}
+                      </td>
+                      <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
+                        {ex.publishedResultsCount > 0 ? `${ex.passRate.toFixed(1)}%` : "N/A"}
+                      </td>
+                      <td className="py-2.5">
+                        {ex.pendingSubjectiveCount > 0 ? (
+                          <Badge variant="warning">{ex.pendingSubjectiveCount} pending</Badge>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">0</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

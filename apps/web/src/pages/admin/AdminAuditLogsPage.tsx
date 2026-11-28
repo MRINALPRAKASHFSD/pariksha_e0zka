@@ -1,14 +1,22 @@
 import { useEffect, useState } from "react";
+import { ScrollText, Search } from "lucide-react";
 import type { AuditLogDto, PaginatedResult } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
+import { formatAuditActionLabel } from "@/lib/examUi";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
+import { PageHeader } from "@/components/ui/page-header";
+import { PaginationBar } from "@/components/ui/pagination";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export function AdminAuditLogsPage() {
   const [logs, setLogs] = useState<PaginatedResult<AuditLogDto> | null>(null);
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -18,8 +26,10 @@ export function AdminAuditLogsPage() {
       setLoading(true);
       setError(null);
       try {
+        const params = new URLSearchParams({ page: String(page), pageSize: "15" });
+        if (search.trim()) params.set("search", search.trim());
         const res = await apiRequest<PaginatedResult<AuditLogDto>>(
-          `/admin/audit-logs?page=${page}&pageSize=15`,
+          `/admin/audit-logs?${params.toString()}`,
         );
         if (active) setLogs(res);
       } catch (err) {
@@ -34,101 +44,105 @@ export function AdminAuditLogsPage() {
     return () => {
       active = false;
     };
-  }, [page]);
+  }, [page, search]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Security &amp; Audit Logs</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Immutable log of authentication events and privileged administrative actions.
-        </p>
-      </div>
+      <PageHeader
+        title="Security &amp; Audit Logs"
+        description="Immutable log of authentication events, grading revisions, retake authorizations, and privileged administrative actions."
+      />
 
-      {error && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="destructive">{error}</Alert>}
 
       <Card>
-        <CardHeader>
-          <CardTitle className="text-base">Recent Events</CardTitle>
-          <CardDescription>
-            {logs ? `${logs.total} recorded event(s)` : "Loading audit history..."}
-          </CardDescription>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <CardTitle className="text-base">Recorded Audit Trail</CardTitle>
+            <CardDescription>
+              {logs ? `${logs.total} recorded event(s)` : "Loading audit history..."}
+            </CardDescription>
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              aria-label="Search audit logs"
+              placeholder="Filter by action or entity..."
+              className="pl-8"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+            />
+          </div>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b bg-muted/50 text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">Timestamp</th>
-                  <th className="px-4 py-3 font-medium">Action</th>
-                  <th className="px-4 py-3 font-medium">Actor Role</th>
-                  <th className="px-4 py-3 font-medium">Entity</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {loading ? (
-                  Array.from({ length: 5 }).map((_, i) => (
-                    <tr key={i}>
-                      <td className="px-4 py-3" colSpan={4}>
-                        <Skeleton className="h-6 w-full" />
-                      </td>
-                    </tr>
-                  ))
-                ) : logs && logs.items.length > 0 ? (
-                  logs.items.map((log) => (
-                    <tr key={log.id}>
-                      <td className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                        {new Date(log.createdAt).toLocaleString()}
-                      </td>
-                      <td className="px-4 py-3 font-medium">{log.action}</td>
-                      <td className="px-4 py-3">
-                        <Badge variant="outline">{log.actorRole ?? "SYSTEM"}</Badge>
-                      </td>
-                      <td className="px-4 py-3 text-xs text-muted-foreground">
-                        {log.entityType}
-                        {log.entityId ? ` (${log.entityId.slice(0, 8)}...)` : ""}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td className="px-4 py-8 text-center text-muted-foreground" colSpan={4}>
-                      No audit events recorded yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-
-          {logs && logs.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">
-              <span>
-                Page {logs.page} of {logs.totalPages}
-              </span>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= logs.totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
+          {loading ? (
+            <div className="space-y-2 p-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 w-full" />
+              ))}
             </div>
+          ) : logs && logs.items.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Timestamp</TableHead>
+                  <TableHead>Event</TableHead>
+                  <TableHead>Initiating Actor</TableHead>
+                  <TableHead>Target Entity</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {logs.items.map((log) => (
+                  <TableRow key={log.id}>
+                    <TableCell className="font-mono text-xs text-muted-foreground whitespace-nowrap">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-medium text-foreground">{formatAuditActionLabel(log.action)}</p>
+                      <p className="font-mono text-[11px] text-muted-foreground">{log.action}</p>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline">{log.actorRole ?? "SYSTEM"}</Badge>
+                        {log.actorId && (
+                          <span className="font-mono text-[11px] text-muted-foreground">
+                            {log.actorId.slice(0, 8)}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">{log.entityType}</span>
+                      {log.entityId ? (
+                        <span className="ml-1 font-mono text-[11px]">
+                          ({log.entityId.slice(0, 8)}...)
+                        </span>
+                      ) : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="p-6">
+              <EmptyState
+                icon={ScrollText}
+                title="No audit events found"
+                description="Try clearing your search filter or check back once platform events occur."
+              />
+            </div>
+          )}
+
+          {logs && (
+            <PaginationBar
+              page={logs.page}
+              totalPages={logs.totalPages}
+              totalItems={logs.total}
+              onPageChange={setPage}
+            />
           )}
         </CardContent>
       </Card>

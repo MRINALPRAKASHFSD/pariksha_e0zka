@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
-import { Eye, EyeOff, Loader2, LockKeyhole, ShieldAlert } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { CheckCircle2, Eye, EyeOff, Loader2, ShieldAlert, ShieldCheck } from "lucide-react";
 import { loginSchema, type UserRole } from "@pariksha/shared";
 import { getHomeRouteForRole, useAuth } from "@/context/auth-context";
 import { useToast } from "@/context/toast-context";
 import { ApiClientError } from "@/lib/api";
+import { ParikshaLogo } from "@/components/ParikshaLogo";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -90,93 +92,127 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto flex max-w-md flex-col justify-center py-8">
-      <Card>
-        <CardHeader className="space-y-2">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
-            <LockKeyhole className="h-5 w-5" />
+    <div className="mx-auto grid max-w-4xl gap-8 py-6 lg:grid-cols-12 lg:items-center lg:py-12">
+      <div className="hidden space-y-5 lg:col-span-6 lg:block">
+        <ParikshaLogo size="lg" />
+        <div className="space-y-2">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Institutional Portal Access
+          </h1>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            Sign in with your university-provisioned email and password to enter the Administrator,
+            Faculty, or Candidate workspace.
+          </p>
+        </div>
+        <div className="space-y-2.5 rounded-lg border bg-card p-4 text-xs text-muted-foreground">
+          <div className="flex items-start gap-2">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>
+              Sessions are stored via <strong className="text-foreground">HttpOnly</strong> cookies
+              and protected with per-session CSRF tokens.
+            </span>
           </div>
-          <CardTitle className="text-xl">Sign in to Pariksha</CardTitle>
-          <CardDescription>
-            Authenticate with your institutional credentials. Sessions use secure HttpOnly cookies.
-          </CardDescription>
-        </CardHeader>
+          <div className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <span>
+              Passwords are never cached in browser localStorage or sessionStorage.
+            </span>
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Accounts are provisioned by institutional administrators. Need help? Contact your exam
+          office or review{" "}
+          <Link to="/security" className="text-primary hover:underline">
+            proctoring &amp; browser limits
+          </Link>
+          .
+        </p>
+      </div>
 
-        <CardContent>
-          {sessionNotice && (
-            <div
-              role="alert"
-              className="mb-4 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200"
-            >
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{sessionNotice}</span>
+      <div className="lg:col-span-6">
+        <Card className="mx-auto max-w-md">
+          <CardHeader className="space-y-2">
+            <div className="lg:hidden">
+              <ParikshaLogo size="md" />
             </div>
-          )}
+            <CardTitle className="text-xl">Sign in to Pariksha</CardTitle>
+            <CardDescription>
+              Authenticate with your institutional credentials. Sessions use secure HttpOnly cookies.
+            </CardDescription>
+          </CardHeader>
 
-          {formError && (
-            <div
-              role="alert"
-              className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
-            >
-              {formError}
-            </div>
-          )}
+          <CardContent>
+            {sessionNotice && (
+              <Alert variant="warning" className="mb-4">
+                <div className="flex items-start gap-2">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>{sessionNotice}</span>
+                </div>
+              </Alert>
+            )}
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
-            <div className="space-y-1.5">
-              <Label htmlFor="login-email">Institutional Email</Label>
-              <Input
-                id="login-email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="name@institution.edu"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
-                required
-              />
-            </div>
+            {formError && (
+              <Alert variant="destructive" className="mb-4">
+                {formError}
+              </Alert>
+            )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="login-password">Password</Label>
-              <div className="relative">
+            <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
+              <div className="space-y-1.5">
+                <Label htmlFor="login-email">Institutional Email</Label>
                 <Input
-                  id="login-password"
-                  name="password"
-                  type={showPassword ? "text" : "password"}
-                  autoComplete="current-password"
-                  placeholder="Enter your password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  id="login-email"
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  placeholder="name@institution.edu"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
                   disabled={submitting}
-                  className="pr-10"
                   required
                 />
-                <button
-                  type="button"
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
               </div>
-            </div>
 
-            <Button type="submit" className="w-full" disabled={submitting}>
-              {submitting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Signing in...
-                </>
-              ) : (
-                "Sign In"
-              )}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
+              <div className="space-y-1.5">
+                <Label htmlFor="login-password">Password</Label>
+                <div className="relative">
+                  <Input
+                    id="login-password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
+                    placeholder="Enter your password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    disabled={submitting}
+                    className="pr-10"
+                    required
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <Button type="submit" className="w-full" disabled={submitting}>
+                {submitting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Signing in...
+                  </>
+                ) : (
+                  "Sign In"
+                )}
+              </Button>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

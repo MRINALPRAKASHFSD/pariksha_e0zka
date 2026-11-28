@@ -19,7 +19,7 @@ import {
 } from "@pariksha/shared";
 import { writeAuditLog } from "../lib/audit.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
-import { validateUploadedFile } from "../lib/fileSecurity.js";
+import { assertUploadedFilesClean, validateUploadedFile } from "../lib/fileSecurity.js";
 import { getPrismaClient } from "../lib/prisma.js";
 import {
   toAssignmentSummaryDto,
@@ -506,6 +506,7 @@ teacherAcademicRouter.post(
 
       const rawFiles = (req.files as Express.Multer.File[] | undefined) ?? [];
       const validatedFiles = rawFiles.map((f) => validateUploadedFile(f));
+      await assertUploadedFilesClean(validatedFiles);
 
       const savedAttachments: Array<{
         originalName: string;
@@ -838,6 +839,7 @@ teacherAcademicRouter.post(
       }
 
       const validatedFiles = rawFiles.map((f) => validateUploadedFile(f));
+      await assertUploadedFilesClean(validatedFiles);
       const toCreate: Array<{
         originalName: string;
         storageKey: string;

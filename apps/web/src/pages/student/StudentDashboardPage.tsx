@@ -55,10 +55,13 @@ export function StudentDashboardPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button asChild size="sm">
-            <Link to="/student/assignments">
-              View Assignments
+            <Link to="/student/exams">
+              Examinations
               <ArrowRight className="h-4 w-4" />
             </Link>
+          </Button>
+          <Button asChild variant="outline" size="sm">
+            <Link to="/student/assignments">View Assignments</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
             <Link to="/student/courses">My Courses</Link>
@@ -150,7 +153,7 @@ export function StudentDashboardPage() {
             ) : (
               <p className="text-2xl font-semibold">{data?.counts.publishedExamResults ?? 0}</p>
             )}
-            <p className="mt-1 text-xs text-muted-foreground">Exams activate in Phase 4–6</p>
+            <p className="mt-1 text-xs text-muted-foreground">Released examination scorecards</p>
           </CardContent>
         </Card>
       </div>

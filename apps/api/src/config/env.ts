@@ -67,6 +67,18 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().default(defaultUploadDir),
   MAX_UPLOAD_SIZE_BYTES: z.coerce.number().int().min(1024).default(10 * 1024 * 1024),
   MAX_UPLOAD_FILES: z.coerce.number().int().min(1).max(20).default(5),
+  MALWARE_SCAN_COMMAND: z.string().trim().optional(),
+  MALWARE_SCAN_ARGS: z.string().trim().optional(),
+  MALWARE_SCAN_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(15000),
+  MALWARE_SCAN_REQUIRED: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  TRUST_PROXY: z.string().trim().default("1"),
+  CORS_ALLOWED_ORIGINS: z.string().trim().optional(),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  SOCKET_PING_INTERVAL_MS: z.coerce.number().int().min(5000).max(120000).default(25000),
+  SOCKET_PING_TIMEOUT_MS: z.coerce.number().int().min(5000).max(120000).default(20000),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;
@@ -83,6 +95,21 @@ export function getEnv(): AppEnv {
       .map((issue) => `${issue.path.join(".")}: ${issue.message}`)
       .join("; ");
     throw new Error(`Invalid environment configuration: ${formatted}`);
+  }
+  if (parsed.data.NODE_ENV === "production") {
+    if (
+      parsed.data.SESSION_SECRET.startsWith("dev-only-") ||
+      parsed.data.CSRF_SECRET.startsWith("dev-only-")
+    ) {
+      throw new Error(
+        "Invalid production configuration: SESSION_SECRET and CSRF_SECRET must not use development defaults in NODE_ENV=production.",
+      );
+    }
+    if (!parsed.data.COOKIE_SECURE) {
+      throw new Error(
+        "Invalid production configuration: COOKIE_SECURE must be true in NODE_ENV=production.",
+      );
+    }
   }
   cachedEnv = parsed.data;
   return cachedEnv;

@@ -3,6 +3,8 @@ import { Server as SocketIOServer } from "socket.io";
 import { createApp } from "./app.js";
 import { getEnv } from "./config/env.js";
 import { checkDatabaseHealth, disconnectPrisma, getPrismaClient } from "./lib/prisma.js";
+import { logger } from "./lib/logger.js";
+import { parseAllowedCorsOrigins } from "./middleware/security.js";
 import { setRealtimeServer, validateSocketSession } from "./lib/realtime.js";
 import {
   SESSION_COOKIE_NAME,
@@ -15,10 +17,14 @@ import {
   stopExamExpirationWorker,
 } from "./services/examExpirationWorker.js";
 
-export function configureSocketServer(server: http.Server, clientOrigin: string): SocketIOServer {
+export function configureSocketServer(server: http.Server, _clientOrigin: string): SocketIOServer {
+  const env = getEnv();
+  const origins = parseAllowedCorsOrigins();
   const io = new SocketIOServer(server, {
+    pingInterval: env.SOCKET_PING_INTERVAL_MS,
+    pingTimeout: env.SOCKET_PING_TIMEOUT_MS,
     cors: {
-      origin: clientOrigin,
+      origin: origins.length === 1 ? origins[0] : origins,
       credentials: true,
     },
   });
@@ -158,6 +164,7 @@ export function configureSocketServer(server: http.Server, clientOrigin: string)
     })();
   }, 30_000);
   sweepTimer.unref();
+  server.once("close", () => clearInterval(sweepTimer));
 
   return io;
 }
@@ -170,22 +177,33 @@ async function startServer() {
 
   const dbHealth = await checkDatabaseHealth();
   if (!dbHealth.connected) {
-    console.warn("[pariksha-api] Warning: Database connectivity check failed on startup.");
+    logger.warn("startup_database_unreachable", { connected: false });
   } else {
     startExamExpirationWorker();
   }
 
   server.listen(env.PORT, () => {
-    console.log(`[pariksha-api] Listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+    logger.info("server_listening", { port: env.PORT, nodeEnv: env.NODE_ENV });
   });
 
+  let shuttingDown = false;
   const shutdown = async (signal: string) => {
-    console.log(`[pariksha-api] Received ${signal}, shutting down cleanly...`);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info("server_shutdown_started", { signal });
+    const forceTimer = setTimeout(() => {
+      logger.error("server_shutdown_timeout_forced_exit", { signal });
+      process.exit(1);
+    }, 10_000);
+    forceTimer.unref();
+
     stopExamExpirationWorker();
     setRealtimeServer(null);
     io.close();
     server.close(async () => {
+      clearTimeout(forceTimer);
       await disconnectPrisma();
+      logger.info("server_shutdown_completed", { signal });
       process.exit(0);
     });
   };
