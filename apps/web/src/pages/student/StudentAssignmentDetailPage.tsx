@@ -199,7 +199,7 @@ export function StudentAssignmentDetailPage() {
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
                 <CardTitle className="text-base">Your Submission</CardTitle>
               </div>
               <Badge variant={sub.isGradePublished ? "success" : "default"}>
@@ -238,12 +238,12 @@ export function StudentAssignmentDetailPage() {
             )}
 
             {sub.isGradePublished ? (
-              <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 p-4 space-y-1">
+              <div className="rounded-md border border-success-border bg-success-subtle p-4 space-y-1 text-success-foreground">
                 <p className="text-sm font-semibold">
                   Awarded Marks: {sub.score} / {assignment.maxMarks}
                 </p>
                 {sub.feedback && (
-                  <p className="text-xs text-foreground/90 whitespace-pre-wrap">
+                  <p className="text-xs whitespace-pre-wrap">
                     Feedback: {sub.feedback}
                   </p>
                 )}

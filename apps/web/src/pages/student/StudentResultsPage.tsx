@@ -21,6 +21,7 @@ import {
 import type { StudentResultsDashboardDto } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { useToast } from "@/context/toast-context";
+import { CHART_THEME } from "@/lib/chartTheme";
 import { formatDateTimeShort } from "@/lib/examUi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -126,7 +127,7 @@ export function StudentResultsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-1.5 text-xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+              <CheckCircle2 className="h-3.5 w-3.5 text-success" />
               Pass Rate
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -139,7 +140,7 @@ export function StudentResultsPage() {
         <Card>
           <CardHeader className="pb-2">
             <CardDescription className="flex items-center gap-1.5 text-xs">
-              <Award className="h-3.5 w-3.5 text-amber-600" />
+              <Award className="h-3.5 w-3.5 text-warning" />
               Highest Score
             </CardDescription>
             <CardTitle className="text-2xl tabular-nums">
@@ -162,28 +163,26 @@ export function StudentResultsPage() {
             <CardContent className="h-64">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={analytics.trend}>
-                  <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" opacity={0.65} />
+                  <CartesianGrid {...CHART_THEME.grid} />
                   <XAxis
                     dataKey="courseCode"
-                    tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                    axisLine={{ stroke: "hsl(var(--border))" }}
-                    tickLine={{ stroke: "hsl(var(--border))" }}
+                    tick={CHART_THEME.axis.tick}
+                    axisLine={CHART_THEME.axis.line}
+                    tickLine={CHART_THEME.axis.line}
                   />
                   <YAxis
                     domain={[0, 100]}
-                    tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                    axisLine={{ stroke: "hsl(var(--border))" }}
-                    tickLine={{ stroke: "hsl(var(--border))" }}
+                    tick={CHART_THEME.axis.tick}
+                    axisLine={CHART_THEME.axis.line}
+                    tickLine={CHART_THEME.axis.line}
                   />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "hsl(var(--card))",
-                      borderColor: "hsl(var(--border))",
-                      color: "hsl(var(--foreground))",
-                      borderRadius: "0.5rem",
-                    }}
+                  <Tooltip cursor={CHART_THEME.cursor} contentStyle={CHART_THEME.tooltip} />
+                  <Bar
+                    dataKey="percentage"
+                    name="Score (%)"
+                    fill={CHART_THEME.series.primary}
+                    radius={[4, 4, 0, 0]}
                   />
-                  <Bar dataKey="percentage" name="Score (%)" fill="#2563eb" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>

@@ -24,6 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextualOnboarding } from "@/components/ContextualOnboarding";
 
 export function StudentExamPreflightPage() {
   const { examId } = useParams<{ examId: string }>();
@@ -225,6 +226,27 @@ export function StudentExamPreflightPage() {
         </Button>
       </div>
 
+      <ContextualOnboarding
+        guideId="student-preflight"
+        badgeLabel="System Readiness"
+        title="Mandatory Hardware &amp; Fullscreen Handshake"
+        description="Verify camera, screen capture, and document fullscreen before launching; the server timer starts only after launch succeeds."
+        steps={[
+          {
+            title: "Grant Local Media",
+            detail: "Streams verify device continuity locally in memory and are never recorded or uploaded.",
+          },
+          {
+            title: "Enter Document Fullscreen",
+            detail: "Use the Enter Fullscreen button below rather than OS window maximize.",
+          },
+          {
+            title: "Confirm Consent & Launch",
+            detail: "Accepting issues a single-use server handshake token and opens the focus workspace.",
+          },
+        ]}
+      />
+
       {eligibility && !eligibility.canStart && (
         <Card className="border-destructive/40 bg-destructive/5">
           <CardHeader className="pb-2">
@@ -267,9 +289,9 @@ export function StudentExamPreflightPage() {
       )}
 
       {eligibility && eligibility.canRetake && (
-        <Card className="border-emerald-500/40 bg-emerald-500/5">
+        <Card className="border-success-border bg-success-subtle/60">
           <CardContent className="flex items-start gap-3 pt-4 text-xs">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
             <div>
               <p className="font-semibold text-foreground">
                 Authorized Repeat Attempt — Starting Attempt #{eligibility.attemptsUsed + 1}
@@ -302,7 +324,7 @@ export function StudentExamPreflightPage() {
                 key={item.step}
                 className={`flex items-center gap-2 rounded-md border px-2.5 py-2 ${
                   item.done
-                    ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                    ? "border-success-border bg-success-subtle text-success-foreground"
                     : "border-border bg-muted/20 text-muted-foreground"
                 }`}
               >
@@ -369,9 +391,9 @@ export function StudentExamPreflightPage() {
                 Webcam Stream
               </span>
               {cameraReady ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
@@ -419,9 +441,9 @@ export function StudentExamPreflightPage() {
                 Screen Share
               </span>
               {screenReady ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
@@ -464,9 +486,9 @@ export function StudentExamPreflightPage() {
                 Fullscreen &amp; Network
               </span>
               {fullscreenReady && connectivityOk ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
@@ -482,7 +504,7 @@ export function StudentExamPreflightPage() {
                 </Badge>
               </div>
               {media.state.windowMaximizedOnly && policy.requireFullscreen && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                <p className="text-[11px] text-warning-foreground">
                   Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen below.
                 </p>
               )}
@@ -534,7 +556,7 @@ export function StudentExamPreflightPage() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldAlert className="h-4 w-4 text-amber-600" />
+            <ShieldAlert className="h-4 w-4 text-warning" />
             Privacy Commitment &amp; Browser Technical Scope
           </CardTitle>
         </CardHeader>
