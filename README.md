@@ -1,131 +1,203 @@
-# Pariksha
+<div align="center">
+  <img src="apps/web/public/favicon.svg" alt="Pariksha Logo" width="64" height="64" />
+  <h1>Pariksha</h1>
+  <p><strong>Institutional online examination, coursework, grading, and browser proctoring platform</strong></p>
+  <p>
+    <a href="https://github.com/MRINALPRAKASHFSD/pariksha_e0zka/actions/workflows/ci.yml"><img src="https://github.com/MRINALPRAKASHFSD/pariksha_e0zka/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
+    <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
+    <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.8" />
+    <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
+    <img src="https://img.shields.io/badge/Vitest-208%20passing-6E9F18?logo=vitest&logoColor=white" alt="Vitest 208 passing" />
+    <img src="https://img.shields.io/badge/Playwright-Chromium%20%26%20WebKit-2EAD33?logo=playwright&logoColor=white" alt="Playwright E2E" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-slate.svg" alt="MIT License" /></a>
+  </p>
+</div>
 
-Pariksha is an online examination, coursework, and browser proctoring platform built with TypeScript, React, Express, Prisma, Socket.IO, and PostgreSQL. It runs as an npm workspace monorepo with separate Admin, Teacher, and Student portals.
+---
 
-## Repository layout
+Pariksha is a full-stack academic assessment and browser proctoring system built with TypeScript, React, Express, Prisma, Socket.IO, and PostgreSQL. It provides dedicated portals for administrators, instructors, and students, combining server-authoritative exam timers, PostgreSQL immutability triggers, two-strike proctoring workflows, automated and rubric-based grading, Unicode PDF marksheets, and containerized ClamAV upload screening.
 
-| Path | Purpose |
-|---|---|
-| `packages/shared` | Zod validation schemas, shared enums, and API DTO types |
-| `apps/api` | Express REST API, Socket.IO realtime server, Prisma schema, background workers, and production CLIs |
-| `apps/web` | React, Vite, and Tailwind CSS frontend with Playwright E2E suites |
-| `docker/` | Nginx reverse-proxy configs (production HTTP and staging TLS) and ClamAV daemon/client configs |
-| `docs/` | Architecture, proctoring checklist, security audit, deployment, backup/recovery, and release runbooks |
+## Table of contents
 
-## Core capabilities
+- [System architecture](#system-architecture)
+- [Capabilities by portal](#capabilities-by-portal)
+- [Technical highlights](#technical-highlights)
+- [Monorepo layout](#monorepo-layout)
+- [Local development setup](#local-development-setup)
+- [Isolated HTTPS Docker staging](#isolated-https-docker-staging)
+- [Workspace command reference](#workspace-command-reference)
+- [Testing and verification](#testing-and-verification)
+- [Security model and known limits](#security-model-and-known-limits)
+- [Documentation index](#documentation-index)
+- [License](#license)
 
-### Authentication, sessions, and coursework
+## System architecture
 
-Users sign in with opaque 256-bit session tokens stored in `HttpOnly`, `SameSite=Lax` cookies backed by hashed `Session` rows in PostgreSQL. Every state-changing request checks a session-bound CSRF token. Administrators manage accounts, force temporary password rotation, create courses, import student rosters via CSV, and search audit logs. Teachers create timed assignments, accept validated file uploads, and publish grades.
+```mermaid
+flowchart LR
+  Browser["Browser Portals (Admin / Teacher / Student)"]
+  Proxy["Nginx Unprivileged Reverse Proxy (TLS / HTTP)"]
+  Api["Express API + Socket.IO + Background Workers"]
+  Db[("PostgreSQL 16 + PL/pgSQL Immutability Triggers")]
+  Clam["ClamAV Daemon (TCP :3310)"]
+  Uploads[("Private Upload Storage")]
+  Migrator["One-Shot Prisma Migrator"]
 
-### Examination lifecycle and immutability
+  Browser -->|"HTTPS + WSS (HttpOnly Cookies + CSRF)"| Proxy
+  Proxy -->|"/api/* & /socket.io/*"| Api
+  Api -->|"Row-Locked Transactions"| Db
+  Api -->|"clamdscan --stream"| Clam
+  Api -->|"UUID Storage Keys"| Uploads
+  Migrator -->|"prisma migrate deploy"| Db
+```
 
-Teachers build exams using five question types (`MULTIPLE_CHOICE`, `MULTIPLE_SELECT`, `TRUE_FALSE`, `SUBJECTIVE_SHORT`, `SUBJECTIVE_LONG`), reorder items, and import or export CSV and JSON question banks. Administrators approve, reject, schedule, pause, version, or cancel exams.
+## Capabilities by portal
 
-When a student starts an attempt, the server freezes both the question list and the answer key on the `ExamAttempt` row. Answer autosaves use optimistic sequence checks, a background `FOR UPDATE SKIP LOCKED` worker finalizes expired attempts on server time, and PostgreSQL triggers block updates or deletes on finalized answers, terminal attempts, and `ExamSubmission` receipts.
+| Role | Route prefix | Primary workflows |
+|---|---|---|
+| **Administrator** | `/admin` | Provision users and temporary passwords, manage courses and CSV enrollments, approve/schedule/version exams, configure proctoring and retake policies, grant student bonus attempts, monitor live proctored attempts, inspect audit logs, view institutional analytics, and check `/admin/system-health` |
+| **Teacher** | `/teacher` | View assigned courses and rosters, publish timed assignments with validated attachments, author exams across 5 question types, import/export CSV and JSON question banks, evaluate subjective responses with revision history, publish official results, and export CSV/PDF reports |
+| **Student** | `/student` | Track upcoming/submitted/graded assignments, upload verified coursework files, complete hardware/fullscreen preflight checks, take proctored exams with live server autosave, review immutable submission receipts, inspect published scorecards, and download official PDF marksheets |
 
-### Browser proctoring and retake controls
+## Technical highlights
 
-Administrators configure an institutional default proctoring policy and optional per-exam overrides at `/admin/proctoring`. Before launching a monitored exam, students pass a preflight check covering webcam access, screen-share surface rules, fullscreen mode, server connectivity, and privacy acknowledgment. The server mints a single-use `PreflightHandshake` token tied to the active session and policy version.
+### Session authentication and request protection
 
-During the exam, the client watches camera and screen tracks, fullscreen state, tab visibility, window focus, and blocked clipboard shortcuts. Raw video stays inside browser memory and never leaves the student's machine. Integrity events run inside row-locked PostgreSQL transactions (`SELECT ... FOR UPDATE`) with a configurable deduplication window. Losing camera or screen share pauses the attempt without extending the deadline, and hitting the strike limit automatically submits the exam and issues an immutable receipt (`PRK-YYYYMMDD-XXXXXXXX`).
+Users authenticate with opaque 256-bit tokens stored in `HttpOnly`, `SameSite=Lax` cookies (`Secure` enforced in production) backed by hashed `Session` rows in PostgreSQL. Every state-changing request verifies a session-bound HMAC CSRF token. Account deactivation or password resets immediately revoke active sessions and disconnect open Socket.IO clients.
 
-Administrators control retake limits, cooldown periods, post-violation retry rules, and per-student bonus attempt grants. Students can inspect previous attempt receipts at `/student/exams/:examId/history`.
+### Frozen snapshots and database-enforced immutability
 
-### Grading, scorecards, PDF marksheets, and analytics
+Starting an exam attempt snapshots both the question list and the answer key directly onto the `ExamAttempt` record. Draft answers save with optimistic sequence numbers, a background worker finalizes expired attempts using `SELECT ... FOR UPDATE SKIP LOCKED`, and PL/pgSQL triggers (`trg_exam_answer_immutability`, `trg_exam_attempt_terminal_protection`, `trg_exam_submission_immutability`) reject any `UPDATE` or `DELETE` on finalized answers, terminal attempts, or `ExamSubmission` receipts.
 
-Finalized attempts automatically grade objective questions (`MULTIPLE_CHOICE`, `MULTIPLE_SELECT` with optional partial credit, and `TRUE_FALSE`) with optional negative marking strictly against the attempt's frozen `answerKeySnapshotJson`. Changing live exam questions after an attempt finishes does not affect historical scores, and attempts with missing or corrupted answer-key snapshots block result publication (`409 UNRELIABLE_HISTORICAL_SNAPSHOT`).
+### Browser proctoring and retake governance
 
-Teachers grade subjective responses in the grading workspace, where every change writes a `GradeRevision` audit row. Official results support `HIGHEST_SCORE`, `LATEST_ATTEMPT`, `FIRST_ATTEMPT`, and `AVERAGE_SCORE` selection policies without overwriting prior submissions or per-attempt grades. Students only see results, detailed scorecards, and PDFKit marksheets (supporting Latin and Devanagari scripts via embedded Noto Sans fonts) after explicit publication. Provisional publication of incomplete subjective results is restricted to `ADMIN` accounts and requires an audited reason.
+Before entering a monitored exam, candidates complete a preflight check (camera track, screen-share surface validation such as `MONITOR`, fullscreen state, connectivity ping, and privacy notice) to mint a single-use `PreflightHandshake` token bound to their session and policy version.
 
-Admin (`/admin/analytics`), teacher, and student dashboards display `N/A` and explicit empty states when no results have been published yet, separating finalized, graded, pending subjective, and published counts. Operational health diagnostics sit behind `ADMIN` auth at `/admin/system-health`.
+During the attempt, raw webcam and screen streams stay in browser memory and are never uploaded. Client telemetry events (`FULLSCREEN_EXIT`, `TAB_SWITCH`, `WINDOW_BLUR`, `CAMERA_INTERRUPTED`, `SCREEN_SHARE_INTERRUPTED`) are evaluated inside row-locked PostgreSQL transactions with a configurable deduplication window. Losing media pauses the attempt without extending `expiresAt`, and hitting the strike limit triggers `AUTO_SUBMITTED` with an immutable receipt (`PRK-YYYYMMDD-XXXXXXXX`). Exam state never touches `localStorage`, `sessionStorage`, or `IndexedDB`.
 
-### Upload screening and container packaging
+### Grading, scorecards, and Unicode PDF marksheets
 
-Uploaded files go through extension, MIME, size, magic-byte, and OOXML archive checks (rejecting macro-enabled Office files) and are stored under random UUID keys outside the web root. When `MALWARE_SCAN_COMMAND` and `MALWARE_SCAN_REQUIRED=true` are enabled, uploads stream to a private ClamAV daemon (`clamdscan --stream`) and fail closed (`503`) if the scanner times out or goes down.
+Objective items (`MULTIPLE_CHOICE`, `MULTIPLE_SELECT` with optional proportional partial credit, and `TRUE_FALSE`) auto-grade with optional negative marking strictly against the attempt's frozen `answerKeySnapshotJson`. Edits to live exam questions cannot alter historical scores, and missing or malformed snapshots block publication (`409 UNRELIABLE_HISTORICAL_SNAPSHOT`).
 
-The repository includes multi-stage Dockerfiles for the API (`Dockerfile.api`), Nginx frontend (`Dockerfile.web`), one-shot Prisma migrator (`Dockerfile.migrator`), and a native multi-arch Alpine ClamAV service (`Dockerfile.clamav`) that runs on both Apple Silicon (`arm64`) and Linux (`amd64`). `Dockerfile.api` installs only production API and shared runtime packages (`--omit=dev --omit=optional`), leaving `prisma` CLI dev packages out of the runtime container.
+Instructors grade `SUBJECTIVE_SHORT` and `SUBJECTIVE_LONG` answers in a dedicated workspace that records an append-only `GradeRevision` trail. Official results support `HIGHEST_SCORE`, `LATEST_ATTEMPT`, `FIRST_ATTEMPT`, and `AVERAGE_SCORE` selection across retakes without mutating prior submissions. Students see results and downloadable PDFKit marksheets (supporting Latin and Devanagari scripts via embedded OFL-1.1 Noto Sans fonts) only after publication. Provisional publication of incomplete subjective grades is restricted to `ADMIN` accounts with a mandatory audited reason.
 
-## Requirements
+### Upload screening and container hardening
 
-- Node.js 22 or newer (tested on v24.13.1)
-- npm 10 or newer (tested on 11.8.0)
-- PostgreSQL 16 running on port `5432` with two databases: `pariksha` and `pariksha_test`
-- Docker Engine and Docker Compose v2 (optional, for the isolated HTTPS staging stack)
+Coursework uploads validate extensions, MIME types, file size, magic bytes, and OOXML archive entries (blocking macro-enabled Office files), then stream to ClamAV (`MALWARE_SCAN_COMMAND`) before touching persistent disk under UUID keys. If mandatory scanning times out or fails, uploads fail closed with HTTP `503`.
 
-## Keeping secrets outside synced folders
+The production API image (`Dockerfile.api`) installs only `@pariksha/shared` and `@pariksha/api` runtime dependencies (`--omit=dev --omit=optional`), shipping 108 runtime packages as non-root `USER node` with zero `prisma` CLI advisories. `Dockerfile.clamav` builds natively on both `linux/arm64` (Apple Silicon) and `linux/amd64`.
 
-If this repository lives inside iCloud Drive or another synced folder, store real `.env` files outside the synced tree. The API loads environment files in this order without overwriting variables already set in the shell:
+## Monorepo layout
 
-1. `PARIKSHA_ENV_FILE` (or `PARIKSHA_TEST_ENV_FILE` when `NODE_ENV=test`)
-2. `~/.config/pariksha/.env` (or `~/.config/pariksha/.env.test` when `NODE_ENV=test`)
-3. Workspace `.env` or `.env.test` as a gitignored fallback
+```text
+pariksha/
+├── apps/
+│   ├── api/                    # Express, Prisma, Socket.IO, workers, and CLI entrypoints
+│   │   ├── prisma/             # Schema and 9 sequential SQL migrations (incl. triggers)
+│   │   ├── scripts/            # Dev account, demo seed, load benchmark, and smoke scripts
+│   │   ├── src/                # Routes, services, middleware, PDF generator, and prod CLIs
+│   │   └── tests/              # 21 Vitest unit and PostgreSQL integration suites
+│   └── web/                    # React 18, Vite 7, Tailwind CSS, and Recharts portals
+│       ├── e2e/                # Playwright Chromium and WebKit end-to-end suites
+│       ├── public/             # Vector favicon and static assets
+│       ├── src/                # Pages, design-system primitives, media & lockdown hooks
+│       └── tests/              # Vitest + React Testing Library component suites
+├── packages/
+│   └── shared/                 # Shared Zod schemas, enums, and TypeScript DTO contracts
+├── docker/
+│   ├── clamav/                 # ClamAV daemon config, entrypoint, and TCP stream wrapper
+│   └── nginx/                  # Unprivileged Nginx configs (prod HTTP & staging TLS)
+├── docs/                       # Architecture, security, deployment, backup, and QA guides
+├── Dockerfile.api              # Multi-stage production API image (non-root node:22-alpine)
+├── Dockerfile.clamav           # Multi-arch Alpine ClamAV daemon image (arm64 + amd64)
+├── Dockerfile.migrator         # Isolated one-shot Prisma migration image
+├── Dockerfile.web              # Multi-stage Vite build + unprivileged Nginx image
+├── docker-compose.prod.yml     # Production-like single-replica Compose stack
+└── docker-compose.staging.yml  # Isolated loopback HTTPS staging stack (:8443)
+```
 
-Development uploads default to `~/.local/share/pariksha/uploads`, and automated tests write to `/tmp/pariksha-test-uploads`.
+## Local development setup
 
-## Local setup
+### Prerequisites
+
+- **Node.js** `>= 22.0.0` (tested on `v24.13.1`)
+- **npm** `>= 10.0.0` (tested on `11.8.0`)
+- **PostgreSQL 16** listening on `localhost:5432` with two databases: `pariksha` (development) and `pariksha_test` (automated tests)
+- **Docker Engine & Compose v2** (optional, required only for containerized HTTPS staging)
+
+> [!IMPORTANT]
+> If you clone this repository inside iCloud Drive, Dropbox, or OneDrive, store real `.env` files outside the synced folder (for example in `~/.config/pariksha/.env` and `~/.config/pariksha/.env.test` with `chmod 600`). The API checks `PARIKSHA_ENV_FILE`, then `~/.config/pariksha/.env`, and falls back to workspace `.env` without overwriting existing shell variables.
+
+### 1. Install dependencies and run migrations
 
 ```bash
 npm install
 npm run db:generate
 
-# Apply migrations to the development database (pariksha)
+# Apply all 9 migrations to the development database (pariksha)
 npm run db:migrate:deploy
 
-# Apply migrations to the isolated test database (pariksha_test)
+# Apply all 9 migrations to the isolated test database (pariksha_test)
 NODE_ENV=test npm run db:migrate:deploy
 
-# Verify migration status
+# Confirm migration status
 npm run db:status
 ```
 
-### Development accounts and demo data
+### 2. Provision local accounts and optional demo data
 
-Account scripts prompt for passwords in hidden terminal mode so credentials do not echo to the screen or end up in shell history:
+Interactive CLI commands read passwords in hidden terminal mode so credentials never appear on screen or in shell history:
 
 ```bash
-# List accounts and roles
-npm run dev:users
+# Create or update a local administrator account
+npm run dev:bootstrap-admin -- --email admin@pariksha.local --name "Local Administrator"
 
-# Create or update a local admin interactively
-npm run dev:bootstrap-admin -- --email admin@pariksha.local --name "Local Admin"
-
-# Reset a local account password interactively
-npm run dev:reset-password -- --email teacher@pariksha.local
-
-# Optional: load idempotent demo courses, assignments, and exams
+# Optional: seed idempotent demo courses, enrollments, assignments, and exams
 npm run db:seed:demo
+
+# List local accounts and roles (never outputs password hashes)
+npm run dev:users
 ```
 
-All development seed and account scripts refuse to run when `NODE_ENV=production`.
+> [!NOTE]
+> All `dev:*` and `db:seed:demo` commands explicitly refuse to run when `NODE_ENV=production`.
 
-### Starting the dev servers
+### 3. Start the development servers
 
 ```bash
-# Runs the Express API on http://localhost:4000 and Vite on http://localhost:5173
+# Starts Express API on http://localhost:4000 and Vite on http://localhost:5173
 npm run dev
 ```
 
 ## Isolated HTTPS Docker staging
 
-To run the full containerized stack locally (PostgreSQL 16, one-shot migrator, ClamAV daemon, Express API, and TLS Nginx on `https://localhost:8443`) without touching your local development database or relaxing `COOKIE_SECURE=true`:
-
-1. Copy `.env.staging.example` to `~/.config/pariksha/.env.staging` (`chmod 600`) and fill in fresh random values from `openssl rand -hex 48`.
-2. Generate a self-signed loopback TLS certificate in `~/.config/pariksha/staging-tls/` (`localhost.crt` and `localhost.key`).
-3. Start the stack and bootstrap an admin:
+You can boot the complete containerized stack locally on `https://localhost:8443` with dedicated `pariksha_staging` volumes, live ClamAV virus scanning, HSTS, and `COOKIE_SECURE=true` intact (without touching your local `pariksha` database):
 
 ```bash
+# 1. Create ~/.config/pariksha/.env.staging (chmod 600) from .env.staging.example
+#    with fresh random secrets from `openssl rand -hex 48`
+
+# 2. Generate a loopback self-signed TLS certificate for localhost / 127.0.0.1
+mkdir -p "$HOME/.config/pariksha/staging-tls"
+openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 7 \
+  -keyout "$HOME/.config/pariksha/staging-tls/localhost.key" \
+  -out "$HOME/.config/pariksha/staging-tls/localhost.crt" \
+  -subj "/CN=localhost/O=Pariksha Local Staging" \
+  -addext "subjectAltName=DNS:localhost,IP:127.0.0.1"
+
+# 3. Build all four images, run migrations, initialize ClamAV, and start services
 PARIKSHA_STAGING_ENV_FILE="$HOME/.config/pariksha/.env.staging" \
 PARIKSHA_STAGING_TLS_DIR="$HOME/.config/pariksha/staging-tls" \
 docker compose -p pariksha-staging --env-file "$HOME/.config/pariksha/.env.staging" \
   -f docker-compose.staging.yml up -d --build --wait
 
+# 4. Provision the initial staging administrator via compiled CLI
 docker compose -p pariksha-staging --env-file "$HOME/.config/pariksha/.env.staging" \
   -f docker-compose.staging.yml exec api \
   node apps/api/dist/cli/bootstrapProdAdmin.js --email staging-admin@pariksha.local --name "Staging Admin"
 ```
 
-Stop and remove staging containers and volumes when finished:
+Tear down the staging containers and staging-only volumes when done:
 
 ```bash
 PARIKSHA_STAGING_ENV_FILE="$HOME/.config/pariksha/.env.staging" \
@@ -134,37 +206,60 @@ docker compose -p pariksha-staging --env-file "$HOME/.config/pariksha/.env.stagi
   -f docker-compose.staging.yml down -v
 ```
 
-## Checks and test suites
+## Workspace command reference
+
+| Command | Description |
+|---|---|
+| `npm run dev` | Run Express API (`:4000`) and Vite frontend (`:5173`) concurrently |
+| `npm run build` | Build `@pariksha/shared`, `@pariksha/api`, and `@pariksha/web` production bundles |
+| `npm run typecheck` | Run strict TypeScript project checks across all three workspaces |
+| `npm run lint` | Run ESLint across the entire monorepo |
+| `npm run test` | Run all Vitest unit and `pariksha_test` PostgreSQL integration suites |
+| `npm run test:e2e -w @pariksha/web` | Run Playwright Chromium and WebKit E2E suites (`:4001` / `:5174`) |
+| `npm run db:migrate:deploy` | Apply pending Prisma migrations without interactive prompts |
+| `npm run db:status` | Verify Prisma migration status against the configured database |
+| `npm run db:backfill:grading` | Idempotently backfill missing objective grades on legacy finalized attempts (`-- --dry-run` supported) |
+| `npm run prod:bootstrap-admin` | Provision the initial production administrator using the compiled Node CLI |
+| `NODE_ENV=test npm run test:prod-smoke -w @pariksha/api` | Run compiled `NODE_ENV=production` smoke and restart-persistence checks |
+
+## Testing and verification
 
 ```bash
-npm run typecheck
-npm run lint
-npm run build
+npm run typecheck && npm run lint && npm run build
 npm run test
-
-# Playwright Chromium and WebKit E2E suite (runs against pariksha_test on ports 4001 and 5174)
 npm run test:e2e -w @pariksha/web
-
-# Compiled NODE_ENV=production smoke test (runs against pariksha_test)
-NODE_ENV=test npm run test:prod-smoke -w @pariksha/api
 ```
 
-Automated tests verify the database name before truncating tables and refuse to run against anything other than `pariksha_test`. Current suite coverage: 208 Vitest tests across 27 files (3 shared, 182 API, 23 web) and 10 Playwright suites across Chromium and WebKit. The production Vite build produces a 389.91 kB (120.58 kB gzip) initial JavaScript bundle with route-level code splitting.
+All destructive test helpers (`resetTestDatabase`) validate the target database name before truncating tables and abort immediately if pointed at anything other than `pariksha_test`.
 
-## Security and browser limits
+| Verification layer | Coverage | Observed baseline |
+|---|---|---|
+| Shared schema unit tests (`@pariksha/shared`) | Policy validation, dedup groups, threshold bounds | `1` file, `3/3` passing |
+| Backend integration suites (`@pariksha/api`) | Auth, CSRF, RBAC, triggers, proctoring, retakes, grading, Unicode PDF, AV fail-closed, backfill, container guards | `21` files, `182/182` passing |
+| Frontend component suites (`@pariksha/web`) | Routing, storage hygiene, lockdown hooks, Safari recovery, retake badges, empty-analytics `N/A` states | `5` files, `23/23` passing |
+| Cross-browser E2E (`Playwright`) | Full multi-role lifecycles across Chromium and WebKit, light/dark themes, responsive viewports (`390px` to `1920px`) | `10/10` passing |
+| Frontend initial JS bundle (`Vite`) | Route-level lazy loading (`React.lazy` + `Suspense`) | `389.91 kB` (`120.58 kB` gzip) |
 
-- Browser proctoring relies on standard web APIs and cannot list installed extensions, block OS-level screen recorders, or detect secondary devices. Extension heuristics default to `AUDIT_ONLY` to avoid false-positive strikes from accessibility tools or password managers. See [docs/SECURITY_LIMITATIONS.md](docs/SECURITY_LIMITATIONS.md).
-- `npm audit` flags four high-severity advisories inside the dev-only `prisma` CLI tree (`@prisma/config`, `deepmerge-ts`, `effect`). The production API container excludes those packages (`--omit=dev --omit=optional`), leaving zero known advisories in the runtime image. The isolated `migrator` container retains `prisma` CLI only for non-networked `prisma migrate deploy` runs against trusted schema files.
-- Socket.IO rooms and `express-rate-limit` counters currently live in process memory, so production deployments run a single API replica until a shared Redis adapter is introduced.
+## Security model and known limits
 
-## Documentation
+- **Browser proctoring boundaries:** Standard web APIs cannot enumerate installed browser extensions, block OS screen recorders or hardware capture cards, or detect secondary devices. Extension heuristics default to `AUDIT_ONLY` so accessibility tools and password managers do not trigger automatic strikes. High-stakes exams should pair Pariksha with supervised labs or managed kiosk environments. Full details are in [docs/SECURITY_LIMITATIONS.md](docs/SECURITY_LIMITATIONS.md).
+- **Dependency isolation:** `npm audit` reports 4 high-severity advisories inside the dev-only `prisma` CLI package tree (`@prisma/config`, `deepmerge-ts`, `effect`). `Dockerfile.api` and CI runtime checks exclude those packages via `npm ci --omit=dev --omit=optional` (`0` runtime vulnerabilities). The isolated one-shot `migrator` container retains `prisma` CLI solely to run `prisma migrate deploy` against local schema files with no open network ports.
+- **Single-replica realtime state:** Socket.IO room state and `express-rate-limit` counters currently run in process memory. Keep API deployments at `replicas: 1` until a Redis Socket.IO adapter and Redis rate-limit store are configured.
 
-- [Architecture and data model](docs/ARCHITECTURE.md)
-- [Proctoring API and physical Safari/Chrome checklist](docs/PROCTORING_GUIDE.md)
-- [Browser security limits and privacy model](docs/SECURITY_LIMITATIONS.md)
-- [Grading, retakes, portal guides, and backfill runbook](docs/OPERATIONS_AND_USER_GUIDES.md)
-- [Production deployment and Docker architecture](docs/PRODUCTION_DEPLOYMENT.md)
-- [Backup, restore verification, and incident response](docs/BACKUP_AND_RECOVERY.md)
-- [Security audit and container dependency breakdown](docs/SECURITY_AUDIT.md)
-- [Requirement-to-test coverage matrix](docs/TEST_COVERAGE_MATRIX.md)
-- [Release readiness checklist](docs/RELEASE_CHECKLIST.md)
+## Documentation index
+
+| Document | Scope |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Database schema, PL/pgSQL triggers, API surface, and concurrency design |
+| [docs/PROCTORING_GUIDE.md](docs/PROCTORING_GUIDE.md) | Proctoring state machine, Socket.IO events, and physical Safari/Chrome verification checklist |
+| [docs/SECURITY_LIMITATIONS.md](docs/SECURITY_LIMITATIONS.md) | Browser proctoring threat boundaries and candidate privacy guarantees |
+| [docs/OPERATIONS_AND_USER_GUIDES.md](docs/OPERATIONS_AND_USER_GUIDES.md) | Grading formulas, retake governance, portal walkthroughs, and historical backfill procedure |
+| [docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md) | Reverse-proxy topology, environment variables, PostgreSQL least-privilege roles, and Docker runbooks |
+| [docs/BACKUP_AND_RECOVERY.md](docs/BACKUP_AND_RECOVERY.md) | `pg_dump` / `pg_restore` drills, upload volume backups, migration rollback, and incident response |
+| [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) | Corrective security audit findings, runtime container dependency audit, and mitigations |
+| [docs/TEST_COVERAGE_MATRIX.md](docs/TEST_COVERAGE_MATRIX.md) | Requirement-to-test traceability across unit, integration, E2E, and container suites |
+| [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) | Pre-release automated gates, physical sign-off items, and go/no-go criteria |
+
+## License
+
+Released under the [MIT License](LICENSE).
