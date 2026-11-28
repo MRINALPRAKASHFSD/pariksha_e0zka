@@ -5,21 +5,27 @@ import {
   ExamStatus,
   createExamSchema,
   createQuestionSchema,
+  gradeAttemptQuestionSchema,
   importQuestionsSchema,
   isSubjectiveQuestionType,
+  publishExamResultsSchema,
   reorderQuestionsSchema,
   teacherExamsQuerySchema,
+  teacherRequestRetakeReviewSchema,
+  updateExamGradingPolicySchema,
   updateExamSchema,
   updateQuestionSchema,
   validateQuestionIntegrity,
   type ApiSuccessResponse,
   type ExamAttemptSummaryDto,
   type ExamDetailDto,
+  type ExamRetakeReviewRequestDto,
   type ExamSummaryDto,
   type PaginatedResult,
   type QuestionDto,
   type QuestionImportResultDto,
   type QuestionType,
+  type TeacherStudentAttemptOverviewDto,
 } from "@pariksha/shared";
 import { writeAuditLog } from "../lib/audit.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
@@ -27,10 +33,26 @@ import { getPrismaClient } from "../lib/prisma.js";
 import { requireAuth, requireCsrf, requireRoles } from "../middleware/auth.js";
 import { validateBody, validateQuery } from "../middleware/errorAndValidation.js";
 import {
+  deriveDefaultRetakePolicyForExam,
+  getRetakeAuthorizationStatus,
+} from "../services/examEligibility.js";
+import {
+  exportExamResultsCsv,
+  exportExamResultsPdf,
+  getAttemptGradingDetail,
+  getExamAnalytics,
+  getExamGradingOverview,
+  getTeacherCourseAnalytics,
+  gradeAttemptQuestion,
+  publishExamResults,
+  recalculateAllExamResults,
+} from "../services/examGrading.js";
+import {
   isValidUuid,
   recalculateExamTotalMarks,
   toExamAttemptSummaryDto,
   toExamDetailDto,
+  toExamRetakeReviewRequestDto,
   toExamSummaryDto,
   toIntegrityEventDto,
   toQuestionDto,
@@ -53,6 +75,28 @@ function sendSuccess<T>(res: Response, data: T, status = 200): void {
 }
 
 const EDITABLE_EXAM_STATUSES = new Set<string>([ExamStatus.DRAFT, ExamStatus.REJECTED]);
+
+const ADMIN_ONLY_RETAKE_FIELDS = [
+  "allowRetakeAfterManualSubmit",
+  "allowRetakeAfterExpiration",
+  "allowRetakeAfterViolation",
+  "allowRetakeAfterTermination",
+  "requireAdminRetakeAuthorization",
+  "retakeCooldownMinutes",
+] as const;
+
+function assertNoTeacherRetakeOverride(rawBody: unknown): void {
+  if (!rawBody || typeof rawBody !== "object") return;
+  const record = rawBody as Record<string, unknown>;
+  for (const field of ADMIN_ONLY_RETAKE_FIELDS) {
+    if (field in record) {
+      throw forbidden(
+        `Teachers cannot override institutional retake policy field "${field}" without administrator authorization.`,
+        "TEACHER_RETAKE_OVERRIDE_FORBIDDEN",
+      );
+    }
+  }
+}
 
 export function createTeacherExamsRouter(): Router {
   const router = Router();
@@ -119,6 +163,16 @@ export function createTeacherExamsRouter(): Router {
       );
     }
   }
+
+  router.get("/analytics", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const analytics = await getTeacherCourseAnalytics(user.id);
+      sendSuccess(res, analytics);
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get("/templates/:format", (req, res, next) => {
     try {
@@ -234,7 +288,19 @@ export function createTeacherExamsRouter(): Router {
     }
   });
 
-  router.post("/", requireCsrf, validateBody(createExamSchema), async (req, res, next) => {
+  router.post(
+    "/",
+    requireCsrf,
+    (req, _res, next) => {
+      try {
+        assertNoTeacherRetakeOverride(req.body);
+        next();
+      } catch (err) {
+        next(err);
+      }
+    },
+    validateBody(createExamSchema),
+    async (req, res, next) => {
     try {
       const user = req.auth!.user;
       const body = req.body as {
@@ -247,6 +313,7 @@ export function createTeacherExamsRouter(): Router {
         windowStart: string;
         windowEnd: string;
         maxAttempts: number;
+        isPracticeExam?: boolean;
         shuffleQuestions: boolean;
         shuffleOptions: boolean;
       };
@@ -267,6 +334,11 @@ export function createTeacherExamsRouter(): Router {
         where: { isInstitutionalDefault: true, examId: null },
       });
 
+      const derivedRetake = deriveDefaultRetakePolicyForExam({
+        maxAttempts: body.maxAttempts,
+        isPracticeExam: body.isPracticeExam,
+      });
+
       const created = await prisma.$transaction(async (tx) => {
         const exam = await tx.exam.create({
           data: {
@@ -282,6 +354,7 @@ export function createTeacherExamsRouter(): Router {
             windowStart: new Date(body.windowStart),
             windowEnd: new Date(body.windowEnd),
             maxAttempts: body.maxAttempts,
+            ...derivedRetake,
             shuffleQuestions: body.shuffleQuestions,
             shuffleOptions: body.shuffleOptions,
             isEnabled: true,
@@ -370,7 +443,19 @@ export function createTeacherExamsRouter(): Router {
     }
   });
 
-  router.patch("/:examId", requireCsrf, validateBody(updateExamSchema), async (req, res, next) => {
+  router.patch(
+    "/:examId",
+    requireCsrf,
+    (req, _res, next) => {
+      try {
+        assertNoTeacherRetakeOverride(req.body);
+        next();
+      } catch (err) {
+        next(err);
+      }
+    },
+    validateBody(updateExamSchema),
+    async (req, res, next) => {
     try {
       const user = req.auth!.user;
       const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
@@ -385,6 +470,7 @@ export function createTeacherExamsRouter(): Router {
         windowStart?: string;
         windowEnd?: string;
         maxAttempts?: number;
+        isPracticeExam?: boolean;
         shuffleQuestions?: boolean;
         shuffleOptions?: boolean;
       };
@@ -394,6 +480,16 @@ export function createTeacherExamsRouter(): Router {
       if (nextWindowEnd <= nextWindowStart) {
         throw badRequest("Availability window end must be after window start", "INVALID_WINDOW");
       }
+
+      const nextMaxAttempts = body.maxAttempts ?? exam.maxAttempts;
+      const nextIsPractice = body.isPracticeExam ?? exam.isPracticeExam;
+      const derivedDraftRetake =
+        body.maxAttempts !== undefined || body.isPracticeExam !== undefined
+          ? deriveDefaultRetakePolicyForExam({
+              maxAttempts: nextMaxAttempts,
+              isPracticeExam: nextIsPractice,
+            })
+          : null;
 
       const prisma = getPrismaClient();
       const [updated, counts, defaultPolicy] = await Promise.all([
@@ -411,6 +507,7 @@ export function createTeacherExamsRouter(): Router {
               ...(body.windowStart !== undefined ? { windowStart: nextWindowStart } : {}),
               ...(body.windowEnd !== undefined ? { windowEnd: nextWindowEnd } : {}),
               ...(body.maxAttempts !== undefined ? { maxAttempts: body.maxAttempts } : {}),
+              ...(derivedDraftRetake ? derivedDraftRetake : {}),
               ...(body.shuffleQuestions !== undefined
                 ? { shuffleQuestions: body.shuffleQuestions }
                 : {}),
@@ -672,6 +769,255 @@ export function createTeacherExamsRouter(): Router {
     } catch (error) {
       next(error);
     }
+  });
+
+  router.get("/:examId/student-attempt-history", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      const prisma = getPrismaClient();
+      const now = new Date();
+
+      const [enrollments, attempts, retakeAuthorizations, reviewRequests] = await Promise.all([
+        prisma.enrollment.findMany({
+          where: { courseId: exam.courseId, status: "ACTIVE" },
+          orderBy: { enrolledAt: "asc" },
+          include: {
+            student: { select: { id: true, fullName: true, email: true, status: true } },
+          },
+        }),
+        prisma.examAttempt.findMany({
+          where: { examId: exam.id },
+          orderBy: [{ attemptNumber: "asc" }],
+          include: {
+            student: { select: { id: true, fullName: true, email: true, status: true } },
+            submission: { select: { receiptCode: true } },
+            answers: { select: { selectedOptionIds: true, subjectiveText: true } },
+          },
+        }),
+        prisma.examRetakeAuthorization.findMany({
+          where: { examId: exam.id },
+          orderBy: { createdAt: "desc" },
+        }),
+        prisma.examRetakeReviewRequest.findMany({
+          where: { examId: exam.id },
+          orderBy: { createdAt: "desc" },
+          include: {
+            student: { select: { fullName: true, email: true } },
+            requestedBy: { select: { fullName: true } },
+            resolvedBy: { select: { fullName: true } },
+          },
+        }),
+      ]);
+
+      const studentMap = new Map<
+        string,
+        { id: string; fullName: string; email: string; status: string }
+      >();
+      for (const enr of enrollments) {
+        studentMap.set(enr.student.id, enr.student);
+      }
+      for (const att of attempts) {
+        if (!studentMap.has(att.student.id)) {
+          studentMap.set(att.student.id, att.student);
+        }
+      }
+
+      const attemptsByStudent = new Map<string, typeof attempts>();
+      for (const att of attempts) {
+        const list = attemptsByStudent.get(att.studentId) ?? [];
+        list.push(att);
+        attemptsByStudent.set(att.studentId, list);
+      }
+
+      const authsByStudent = new Map<string, typeof retakeAuthorizations>();
+      for (const auth of retakeAuthorizations) {
+        const list = authsByStudent.get(auth.studentId) ?? [];
+        list.push(auth);
+        authsByStudent.set(auth.studentId, list);
+      }
+
+      const pendingReqByStudent = new Map<string, string>();
+      for (const reqItem of reviewRequests) {
+        if (reqItem.status === "PENDING" && !pendingReqByStudent.has(reqItem.studentId)) {
+          pendingReqByStudent.set(reqItem.studentId, reqItem.id);
+        }
+      }
+
+      const overview: TeacherStudentAttemptOverviewDto[] = Array.from(studentMap.values()).map(
+        (stu) => {
+          const stuAttempts = attemptsByStudent.get(stu.id) ?? [];
+          const stuAuths = authsByStudent.get(stu.id) ?? [];
+          const activeAuths = stuAuths.filter(
+            (a) => getRetakeAuthorizationStatus(a, now) === "ACTIVE",
+          );
+          const activeAuthorizedRemaining = activeAuths.reduce(
+            (sum, a) => sum + Math.max(0, a.permittedAttempts - a.consumedAttempts),
+            0,
+          );
+
+          const latest = stuAttempts.length > 0 ? stuAttempts[stuAttempts.length - 1]! : null;
+          let finalizedAttempts = 0;
+          let activeAttempts = 0;
+          let manualSubmissions = 0;
+          let automaticSubmissions = 0;
+          let expiredSubmissions = 0;
+          let terminatedSubmissions = 0;
+          let totalViolations = 0;
+
+          for (const a of stuAttempts) {
+            totalViolations += a.violationCount;
+            if (a.status === "IN_PROGRESS" || a.status === "PAUSED") {
+              activeAttempts += 1;
+            } else {
+              finalizedAttempts += 1;
+              if (a.status === "SUBMITTED" || a.finalizationReason === "MANUAL") {
+                manualSubmissions += 1;
+              } else if (
+                a.status === "AUTO_SUBMITTED" ||
+                a.finalizationReason === "VIOLATION_THRESHOLD"
+              ) {
+                automaticSubmissions += 1;
+              } else if (
+                a.status === "EXPIRED" ||
+                a.finalizationReason === "TIMER_EXPIRED"
+              ) {
+                expiredSubmissions += 1;
+              } else if (a.status === "TERMINATED") {
+                terminatedSubmissions += 1;
+              }
+            }
+          }
+
+          return {
+            student: {
+              id: stu.id,
+              fullName: stu.fullName,
+              email: stu.email,
+              status: stu.status as TeacherStudentAttemptOverviewDto["student"]["status"],
+            },
+            totalAttempts: stuAttempts.length,
+            finalizedAttempts,
+            activeAttempts,
+            manualSubmissions,
+            automaticSubmissions,
+            expiredSubmissions,
+            terminatedSubmissions,
+            totalViolations,
+            latestAttemptNumber: latest?.attemptNumber ?? null,
+            latestStatus: (latest?.status as TeacherStudentAttemptOverviewDto["latestStatus"]) ?? null,
+            latestReason:
+              (latest?.finalizationReason as TeacherStudentAttemptOverviewDto["latestReason"]) ?? null,
+            latestReceiptCode: latest?.submission?.receiptCode ?? null,
+            hasActiveRetakeAuthorization: activeAuthorizedRemaining > 0,
+            activeAuthorizedRemaining,
+            pendingReviewRequestId: pendingReqByStudent.get(stu.id) ?? null,
+            attempts: [...stuAttempts]
+              .reverse()
+              .map((a) => toExamAttemptSummaryDto(a, exam.questions.length)),
+          };
+        },
+      );
+
+      sendSuccess<{
+        students: TeacherStudentAttemptOverviewDto[];
+        reviewRequests: ExamRetakeReviewRequestDto[];
+      }>(res, {
+        students: overview,
+        reviewRequests: reviewRequests.map(toExamRetakeReviewRequestDto),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    "/:examId/retake-review-requests",
+    requireCsrf,
+    validateBody(teacherRequestRetakeReviewSchema),
+    async (req, res, next) => {
+      try {
+        const user = req.auth!.user;
+        const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+        const body = req.body as { studentId: string; reason: string };
+        const prisma = getPrismaClient();
+
+        const enrollment = await prisma.enrollment.findUnique({
+          where: { courseId_studentId: { courseId: exam.courseId, studentId: body.studentId } },
+        });
+        if (!enrollment || enrollment.status !== "ACTIVE") {
+          throw badRequest(
+            "Selected candidate must be actively enrolled in this course",
+            "STUDENT_NOT_ENROLLED",
+          );
+        }
+
+        const existingPending = await prisma.examRetakeReviewRequest.findFirst({
+          where: {
+            examId: exam.id,
+            studentId: body.studentId,
+            status: "PENDING",
+          },
+        });
+        if (existingPending) {
+          throw conflict(
+            "A pending administrator retake review request already exists for this student.",
+            "REVIEW_REQUEST_ALREADY_PENDING",
+          );
+        }
+
+        const created = await prisma.$transaction(async (tx) => {
+          const record = await tx.examRetakeReviewRequest.create({
+            data: {
+              examId: exam.id,
+              studentId: body.studentId,
+              requestedById: user.id,
+              reason: body.reason,
+              status: "PENDING",
+            },
+            include: {
+              student: { select: { fullName: true, email: true } },
+              requestedBy: { select: { fullName: true } },
+              resolvedBy: { select: { fullName: true } },
+            },
+          });
+
+          await writeAuditLog(
+            {
+              actorId: user.id,
+              actorRole: user.role,
+              action: AuditAction.EXAM_RETAKE_REVIEW_REQUESTED,
+              entityType: "ExamRetakeReviewRequest",
+              entityId: record.id,
+              ipAddress: req.ip,
+              userAgent: req.get("user-agent") ?? null,
+              metadata: {
+                examId: exam.id,
+                studentId: body.studentId,
+                reason: body.reason,
+              },
+            },
+            tx,
+          );
+
+          return record;
+        });
+
+        sendSuccess<ExamRetakeReviewRequestDto>(res, toExamRetakeReviewRequestDto(created), 201);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  // Explicit RBAC defense-in-depth: teachers cannot directly authorize retakes
+  router.post("/:examId/retake-authorizations", requireCsrf, (_req, _res, next) => {
+    next(
+      forbidden(
+        "Only institutional administrators may authorize examination retakes.",
+        "TEACHER_RETAKE_OVERRIDE_FORBIDDEN",
+      ),
+    );
   });
 
   router.post(
@@ -1262,6 +1608,228 @@ export function createTeacherExamsRouter(): Router {
         },
       });
       sendSuccess(res, events.map(toIntegrityEventDto));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  // Phase 6 — Teacher Subjective Grading, Grade Revisions, Results Publication & Exam Analytics
+  router.get("/:examId/grading", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      const overview = await getExamGradingOverview(exam.id);
+      sendSuccess(res, overview);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:examId/attempts/:attemptId/grading", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      const attemptId = req.params.attemptId;
+      if (!isValidUuid(attemptId)) {
+        throw badRequest("Invalid attempt identifier", "INVALID_ID");
+      }
+      const detail = await getAttemptGradingDetail(exam.id, attemptId);
+      sendSuccess(res, detail);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.put(
+    "/:examId/attempts/:attemptId/grades/:questionId",
+    requireCsrf,
+    validateBody(gradeAttemptQuestionSchema),
+    async (req, res, next) => {
+      try {
+        const user = req.auth!.user;
+        const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+        const { attemptId, questionId } = req.params;
+        if (!isValidUuid(attemptId) || !isValidUuid(questionId)) {
+          throw badRequest("Invalid identifier", "INVALID_ID");
+        }
+        await gradeAttemptQuestion({
+          examId: exam.id,
+          attemptId,
+          questionId,
+          input: req.body,
+          actorId: user.id,
+          actorRole: user.role,
+          ipAddress: req.ip,
+          userAgent: req.get("user-agent") ?? null,
+        });
+        const updated = await getAttemptGradingDetail(exam.id, attemptId);
+        sendSuccess(res, updated);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.patch(
+    "/:examId/grading-policy",
+    requireCsrf,
+    validateBody(updateExamGradingPolicySchema),
+    async (req, res, next) => {
+      try {
+        const user = req.auth!.user;
+        const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+        const body = req.body as {
+          resultSelectionPolicy?: string;
+          partialCreditEnabled?: boolean;
+          negativeMarkingEnabled?: boolean;
+          allowReview?: boolean;
+        };
+        const prisma = getPrismaClient();
+        await prisma.$transaction(async (tx) => {
+          await tx.exam.update({
+            where: { id: exam.id },
+            data: {
+              ...(body.resultSelectionPolicy !== undefined
+                ? { resultSelectionPolicy: body.resultSelectionPolicy }
+                : {}),
+              ...(body.partialCreditEnabled !== undefined
+                ? { partialCreditEnabled: body.partialCreditEnabled }
+                : {}),
+              ...(body.negativeMarkingEnabled !== undefined
+                ? { negativeMarkingEnabled: body.negativeMarkingEnabled }
+                : {}),
+              ...(body.allowReview !== undefined ? { allowReview: body.allowReview } : {}),
+            },
+          });
+          await writeAuditLog(
+            {
+              actorId: user.id,
+              actorRole: user.role,
+              action: AuditAction.EXAM_GRADING_POLICY_UPDATED,
+              entityType: "Exam",
+              entityId: exam.id,
+              ipAddress: req.ip,
+              userAgent: req.get("user-agent") ?? null,
+              metadata: body,
+            },
+            tx,
+          );
+        });
+        await recalculateAllExamResults({
+          examId: exam.id,
+          actorId: user.id,
+          actorRole: user.role,
+          ipAddress: req.ip,
+          userAgent: req.get("user-agent") ?? null,
+        });
+        const overview = await getExamGradingOverview(exam.id);
+        sendSuccess(res, overview);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.post("/:examId/results/recalculate", requireCsrf, async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      await recalculateAllExamResults({
+        examId: exam.id,
+        actorId: user.id,
+        actorRole: user.role,
+        ipAddress: req.ip,
+        userAgent: req.get("user-agent") ?? null,
+      });
+      const overview = await getExamGradingOverview(exam.id);
+      sendSuccess(res, overview);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.post(
+    "/:examId/results/publish",
+    requireCsrf,
+    validateBody(publishExamResultsSchema),
+    async (req, res, next) => {
+      try {
+        const user = req.auth!.user;
+        const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+        const body = req.body as {
+          remarks?: string;
+          recalculateFirst?: boolean;
+          allowIncomplete?: boolean;
+          provisionalReason?: string;
+        };
+        const result = await publishExamResults({
+          examId: exam.id,
+          actorId: user.id,
+          actorRole: user.role,
+          remarks: body.remarks,
+          recalculateFirst: body.recalculateFirst,
+          allowIncomplete: body.allowIncomplete,
+          provisionalReason: body.provisionalReason,
+          ipAddress: req.ip,
+          userAgent: req.get("user-agent") ?? null,
+        });
+        sendSuccess(res, result);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  router.get("/:examId/analytics", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      const analytics = await getExamAnalytics(exam.id);
+      sendSuccess(res, analytics);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  router.get("/:examId/results/export", async (req, res, next) => {
+    try {
+      const user = req.auth!.user;
+      const exam = await loadOwnedExamOrThrow(req.params.examId, user.id);
+      const format = String(req.query.format ?? "csv").toLowerCase();
+
+      await writeAuditLog({
+        actorId: user.id,
+        actorRole: user.role,
+        action: AuditAction.RESULTS_EXPORTED,
+        entityType: "Exam",
+        entityId: exam.id,
+        ipAddress: req.ip,
+        userAgent: req.get("user-agent") ?? null,
+        metadata: { format },
+      });
+
+      res.setHeader("Cache-Control", "no-store, private, must-revalidate");
+      if (format === "pdf") {
+        const pdf = await exportExamResultsPdf(exam.id);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="exam-${exam.id}-results.pdf"`,
+        );
+        res.status(200).send(pdf);
+        return;
+      }
+      if (format !== "csv") {
+        throw badRequest("Export format must be csv or pdf", "INVALID_FORMAT");
+      }
+
+      const csv = await exportExamResultsCsv(exam.id);
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="exam-${exam.id}-results.csv"`,
+      );
+      res.status(200).send(csv);
     } catch (error) {
       next(error);
     }
