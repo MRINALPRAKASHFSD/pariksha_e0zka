@@ -1,5 +1,13 @@
+import { execFile } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { badRequest } from "./errors.js";
+import { promisify } from "node:util";
+import { getEnv } from "../config/env.js";
+import { AppError, badRequest } from "./errors.js";
+
+const execFileAsync = promisify(execFile);
 
 export interface AllowedFileFormat {
   extension: string;
@@ -335,4 +343,63 @@ export function validateUploadedFile(file: {
     sizeBytes: buf.length,
     buffer: buf,
   };
+}
+
+/**
+ * Runs an external configurable antivirus/malware scanner (e.g. ClamAV `clamdscan` or `clamscan`)
+ * against uploaded file payloads prior to persistent storage.
+ */
+export async function assertUploadedFilesClean(files: readonly ValidatedUploadFile[]): Promise<void> {
+  if (files.length === 0) return;
+  const env = getEnv();
+  const cmd = env.MALWARE_SCAN_COMMAND?.trim();
+
+  if (!cmd) {
+    if (env.MALWARE_SCAN_REQUIRED) {
+      throw new AppError(
+        503,
+        "MALWARE_SCANNER_UNAVAILABLE",
+        "File uploads are disabled because mandatory malware scanning is not configured.",
+      );
+    }
+    return;
+  }
+
+  const extraArgs = (env.MALWARE_SCAN_ARGS ?? "")
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  for (const file of files) {
+    const tmpPath = path.join(
+      os.tmpdir(),
+      `pariksha-scan-${crypto.randomUUID()}${file.extension}`,
+    );
+    try {
+      await fs.writeFile(tmpPath, file.buffer, { mode: 0o600 });
+      await execFileAsync(cmd, [...extraArgs, tmpPath], { timeout: env.MALWARE_SCAN_TIMEOUT_MS });
+    } catch (error) {
+      const errObj = error as { code?: number | string; killed?: boolean; signal?: string };
+      if (errObj?.code === 1) {
+        throw badRequest(
+          `Uploaded file "${file.originalName}" was rejected by malware screening`,
+          "MALWARE_DETECTED",
+        );
+      }
+      if (errObj?.killed || errObj?.signal === "SIGTERM" || errObj?.code === "ETIMEDOUT") {
+        throw new AppError(
+          503,
+          "MALWARE_SCANNER_TIMEOUT",
+          "Malware screening timed out; upload aborted.",
+        );
+      }
+      throw new AppError(
+        503,
+        "MALWARE_SCANNER_FAILED",
+        "Malware screening service failed; upload aborted.",
+      );
+    } finally {
+      await fs.unlink(tmpPath).catch(() => undefined);
+    }
+  }
 }
