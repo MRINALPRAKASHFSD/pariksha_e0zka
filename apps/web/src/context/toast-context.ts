@@ -8,6 +8,7 @@ export interface ToastItem {
 
 export interface ToastContextValue {
   pushToast: (toast: Omit<ToastItem, "id">) => void;
+  clearToasts?: () => void;
 }
 
 export const ToastContext = createContext<ToastContextValue | null>(null);

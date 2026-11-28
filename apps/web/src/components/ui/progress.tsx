@@ -19,9 +19,9 @@ export function Progress({
   const pct = Math.max(0, Math.min(100, Math.round((value / safeMax) * 100)));
   const fillClass =
     tone === "success"
-      ? "bg-emerald-600 dark:bg-emerald-500"
+      ? "bg-success"
       : tone === "warning"
-        ? "bg-amber-500"
+        ? "bg-warning"
         : tone === "destructive"
           ? "bg-destructive"
           : "bg-primary";
@@ -36,7 +36,7 @@ export function Progress({
       className={cn("h-2 w-full overflow-hidden rounded-full bg-muted", className)}
     >
       <div
-        className={cn("h-full transition-[width] duration-200", fillClass)}
+        className={cn("h-full transition-[width] duration-150", fillClass)}
         style={{ width: `${pct}%` }}
       />
     </div>
