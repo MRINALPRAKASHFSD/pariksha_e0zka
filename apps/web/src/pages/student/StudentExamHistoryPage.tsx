@@ -132,7 +132,7 @@ export function StudentExamHistoryPage() {
             {eligibility.retakeRestrictionReason ? (
               <ShieldAlert className="h-4 w-4 text-destructive" />
             ) : (
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <ShieldCheck className="h-4 w-4 text-success" />
             )}
             Authoritative Attempt &amp; Retake Status
           </CardTitle>
@@ -230,7 +230,7 @@ export function StudentExamHistoryPage() {
                       <td className="py-3 pr-3 font-mono text-xs">
                         {item.receiptCode ? (
                           <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                             {item.receiptCode}
                           </span>
                         ) : (

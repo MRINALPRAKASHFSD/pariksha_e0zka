@@ -40,6 +40,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ContextualOnboarding } from "@/components/ContextualOnboarding";
 
 type ExamFilter = "all" | "available" | "in_progress" | "upcoming" | "completed";
 
@@ -138,6 +139,27 @@ export function StudentExamsPage() {
           />
         </div>
       </div>
+
+      <ContextualOnboarding
+        guideId="student-exams"
+        badgeLabel="Candidate Readiness"
+        title="Preparing for Proctored Examinations"
+        description="Review hardware preflight requirements and submission receipt guarantees before launching an attempt."
+        steps={[
+          {
+            title: "Complete Preflight First",
+            detail: "Camera, screen share, and fullscreen checks run before the server clock begins.",
+          },
+          {
+            title: "Server-Synced Autosave",
+            detail: "Every response saves directly to PostgreSQL; avoid refreshing unnecessarily or exiting fullscreen.",
+          },
+          {
+            title: "Immutable Receipts",
+            detail: "Finalized attempts issue a permanent PRK receipt code and preserve history across retakes.",
+          },
+        ]}
+      />
 
       <div className="flex flex-wrap gap-2">
         {(
@@ -250,7 +272,7 @@ export function StudentExamsPage() {
                           {formatAttemptStatusLabel(exam.latestSubmission.status)}
                         </span>
                         <span className="inline-flex items-center gap-1 font-mono text-xs">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                          <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                           {exam.latestSubmission.receiptCode}
                         </span>
                       </div>
@@ -271,17 +293,17 @@ export function StudentExamsPage() {
                     <div
                       className={`rounded-md border px-3 py-2 text-xs ${
                         exam.retakeRestrictionReason && isFinalizedNoRetake
-                          ? "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+                          ? "border-warning-border bg-warning-subtle text-warning-foreground"
                           : exam.eligibilityStatus === "RETAKE_AUTHORIZED"
-                            ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200"
+                            ? "border-success-border bg-success-subtle text-success-foreground"
                             : "bg-muted/40 text-muted-foreground"
                       }`}
                     >
                       <span className="flex items-start gap-1.5">
                         {exam.retakeRestrictionReason && isFinalizedNoRetake ? (
-                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                          <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" />
                         ) : exam.eligibilityStatus === "RETAKE_AUTHORIZED" ? (
-                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                          <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-success" />
                         ) : null}
                         <span>{exam.retakeRestrictionReason ?? exam.eligibilityMessage}</span>
                       </span>
@@ -384,7 +406,7 @@ export function StudentExamsPage() {
 
           {selectedStartExam && (
             <div className="space-y-4 text-sm">
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+              <div className="rounded-md border border-warning-border bg-warning-subtle p-3 text-xs text-warning-foreground">
                 <strong>Delivery Mode:</strong> {selectedStartExam.preflight.bannerLabel}
               </div>
 
@@ -432,7 +454,7 @@ export function StudentExamsPage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <AlertTriangle className="h-5 w-5 text-warning" />
               You have already attempted this examination.
             </DialogTitle>
             <DialogDescription>
@@ -485,7 +507,7 @@ export function StudentExamsPage() {
                 )}
               </div>
 
-              <div className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+              <div className="space-y-1.5 rounded-md border border-warning-border bg-warning-subtle p-3 text-xs text-warning-foreground">
                 <p className="font-semibold text-foreground">Applicable Examination &amp; Immutability Rules</p>
                 <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
                   <li>

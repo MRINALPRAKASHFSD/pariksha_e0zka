@@ -253,9 +253,9 @@ export function StudentResultDetailPage() {
                         key={opt.id}
                         className={`flex items-center justify-between rounded border px-3 py-1.5 ${
                           opt.isCorrect
-                            ? "border-emerald-500/40 bg-emerald-500/10"
+                            ? "border-success-border bg-success-subtle text-success-foreground"
                             : selected
-                              ? "border-destructive/40 bg-destructive/5"
+                              ? "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
                               : ""
                         }`}
                       >
@@ -265,7 +265,7 @@ export function StudentResultDetailPage() {
                         <span className="flex items-center gap-2">
                           {selected && <Badge variant="outline">Your Selection</Badge>}
                           {opt.isCorrect === true && (
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                           )}
                           {opt.isCorrect === false && selected && (
                             <XCircle className="h-3.5 w-3.5 text-destructive" />
