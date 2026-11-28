@@ -1,5 +1,5 @@
-import { Suspense, lazy } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { Suspense, lazy, type ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider } from "@/components/AuthProvider";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -118,6 +118,9 @@ const StudentResultDetailPage = lazy(() =>
 const StudentResultsPage = lazy(() =>
   import("@/pages/student/StudentResultsPage").then((m) => ({ default: m.StudentResultsPage })),
 );
+const AcademicCalendarPage = lazy(() =>
+  import("@/pages/AcademicCalendarPage").then((m) => ({ default: m.AcademicCalendarPage })),
+);
 
 function RouteLoadingFallback() {
   return (
@@ -129,6 +132,15 @@ function RouteLoadingFallback() {
   );
 }
 
+function KeyedSuspense({ children }: { children: ReactNode }) {
+  const location = useLocation();
+  return (
+    <Suspense key={location.pathname} fallback={<RouteLoadingFallback />}>
+      {children}
+    </Suspense>
+  );
+}
+
 export function App() {
   return (
     <ErrorBoundary>
@@ -137,7 +149,7 @@ export function App() {
           <AuthProvider>
             <BrowserRouter>
               <AppShell>
-                <Suspense fallback={<RouteLoadingFallback />}>
+                <KeyedSuspense>
                   <Routes>
                     <Route path="/" element={<LandingOverviewPage />} />
                     <Route path="/login" element={<LoginPage />} />
@@ -167,6 +179,14 @@ export function App() {
                       element={
                         <ProtectedRoute allowedRoles={["ADMIN"]}>
                           <AdminCoursesPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/admin/calendar"
+                      element={
+                        <ProtectedRoute allowedRoles={["ADMIN"]}>
+                          <AcademicCalendarPage />
                         </ProtectedRoute>
                       }
                     />
@@ -245,6 +265,14 @@ export function App() {
                       }
                     />
                     <Route
+                      path="/teacher/calendar"
+                      element={
+                        <ProtectedRoute allowedRoles={["TEACHER"]}>
+                          <AcademicCalendarPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
                       path="/teacher/courses"
                       element={
                         <ProtectedRoute allowedRoles={["TEACHER"]}>
@@ -299,6 +327,14 @@ export function App() {
                       element={
                         <ProtectedRoute allowedRoles={["STUDENT"]}>
                           <StudentDashboardPage />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/student/calendar"
+                      element={
+                        <ProtectedRoute allowedRoles={["STUDENT"]}>
+                          <AcademicCalendarPage />
                         </ProtectedRoute>
                       }
                     />
@@ -385,7 +421,7 @@ export function App() {
 
                     <Route path="*" element={<Navigate to="/" replace />} />
                   </Routes>
-                </Suspense>
+                </KeyedSuspense>
               </AppShell>
             </BrowserRouter>
           </AuthProvider>
