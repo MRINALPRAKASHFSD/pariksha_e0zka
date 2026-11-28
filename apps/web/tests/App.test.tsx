@@ -33,39 +33,17 @@ describe("Phase 1 & Phase 2 Web UI", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders platform overview with live health check and never writes to localStorage/sessionStorage", async () => {
+  it("renders public product landing page without exposing live telemetry or touching browser storage", async () => {
     const localSetSpy = vi.spyOn(Storage.prototype, "setItem");
 
-    vi.stubGlobal(
-      "fetch",
-      mockFetchRoutes({
-        "/api/v1/health": {
-          ok: true,
-          status: 200,
-          body: {
-            success: true,
-            data: {
-              status: "ok",
-              service: "pariksha-api",
-              timestamp: new Date().toISOString(),
-              uptimeSeconds: 12,
-              database: { connected: true, latencyMs: 1.4 },
-            },
-          },
-        },
-      }),
-    );
+    vi.stubGlobal("fetch", mockFetchRoutes({}));
 
     render(<App />);
 
-    expect(screen.getByText("Pariksha Platform Foundation")).toBeInTheDocument();
-
-    await waitFor(() => {
-      expect(screen.getByText("Operational")).toBeInTheDocument();
-      expect(screen.getByText("Connected")).toBeInTheDocument();
-    });
-
-    expect(screen.getByText("2 Strikes")).toBeInTheDocument();
+    expect(
+      screen.getByText(/High-integrity online assessments engineered for academic governance/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Zero Sensitive Browser Storage/i)).toBeInTheDocument();
     expect(localSetSpy).not.toHaveBeenCalled();
   });
 

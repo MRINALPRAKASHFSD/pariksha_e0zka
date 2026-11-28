@@ -431,76 +431,85 @@ describe("Phase 5 Policy Inheritance, Preflight Handshakes & Production Security
   });
 
   it("16. Rejects stale policyVersion handshakes and forbids allowUnproctoredDev when NODE_ENV=production", async () => {
-    const actors = await seedPhase4BaseActors();
-    const { examId, admin } = await createActiveProctoredExam({ app, actors });
-    const student = await loginAs(app, actors.student.email);
-
-    // Issue handshake under v1, then admin updates policy -> start rejects PREFLIGHT_POLICY_STALE
-    const pre1 = await student.agent
-      .post(`/api/v1/student/exams/${examId}/preflight`)
-      .set("X-CSRF-Token", student.csrf)
-      .send({
-        cameraStatus: "GRANTED",
-        screenShareStatus: "GRANTED",
-        fullscreenStatus: "GRANTED",
-        connectivityOk: true,
-        consentAccepted: true,
-      });
-
-    await admin.agent
-      .patch("/api/v1/admin/proctoring/default-policy")
-      .set("X-CSRF-Token", admin.csrf)
-      .send({ violationThreshold: 3 });
-
-    const staleRes = await student.agent
-      .post(`/api/v1/student/exams/${examId}/start`)
-      .set("X-CSRF-Token", student.csrf)
-      .send({ preflightToken: pre1.body.data.preflightToken });
-    expect(staleRes.status).toBe(409);
-    expect(staleRes.body.error.code).toBe("PREFLIGHT_POLICY_MISMATCH");
-
-    // Prepare unproctored exam in test mode, then flip NODE_ENV=production
-    const teacher = await loginAs(app, actors.teacher.email);
-    const win = futureWindowIso(-60_000, 3_600_000);
-    const draftRes = await teacher.agent
-      .post("/api/v1/teacher/exams")
-      .set("X-CSRF-Token", teacher.csrf)
-      .send({
-        courseId: actors.course.id,
-        title: "Prod Guard Exam",
-        durationMinutes: 30,
-        passingMarks: 1,
-        maxAttempts: 1,
-        windowStart: win.windowStart,
-        windowEnd: win.windowEnd,
-      });
-    const prodExamId = draftRes.body.data.id as string;
-    await teacher.agent
-      .post(`/api/v1/teacher/exams/${prodExamId}/questions`)
-      .set("X-CSRF-Token", teacher.csrf)
-      .send({
-        type: "TRUE_FALSE",
-        prompt: "Prod forbids unproctored?",
-        marks: 2,
-        options: [
-          { text: "True", isCorrect: true },
-          { text: "False", isCorrect: false },
-        ],
-      });
-    await teacher.agent
-      .post(`/api/v1/teacher/exams/${prodExamId}/submit-for-approval`)
-      .set("X-CSRF-Token", teacher.csrf);
-
-    const legacyBypassExam = await createActiveProctoredExam({
-      app,
-      actors,
-      allowUnproctoredDev: true,
-      title: "Flagged Bypass Exam",
-    });
-
-    process.env.NODE_ENV = "production";
+    const origSessionSecret = process.env.SESSION_SECRET;
+    const origCsrfSecret = process.env.CSRF_SECRET;
+    const origCookieSecure = process.env.COOKIE_SECURE;
+    process.env.SESSION_SECRET = "test-prod-sim-session-secret-not-dev-only-32chars";
+    process.env.CSRF_SECRET = "test-prod-sim-csrf-secret-not-dev-only-32chars!!";
     resetEnvCacheForTest();
+
     try {
+      const actors = await seedPhase4BaseActors();
+      const { examId, admin } = await createActiveProctoredExam({ app, actors });
+      const student = await loginAs(app, actors.student.email);
+
+      // Issue handshake under v1, then admin updates policy -> start rejects PREFLIGHT_POLICY_STALE
+      const pre1 = await student.agent
+        .post(`/api/v1/student/exams/${examId}/preflight`)
+        .set("X-CSRF-Token", student.csrf)
+        .send({
+          cameraStatus: "GRANTED",
+          screenShareStatus: "GRANTED",
+          fullscreenStatus: "GRANTED",
+          connectivityOk: true,
+          consentAccepted: true,
+        });
+
+      await admin.agent
+        .patch("/api/v1/admin/proctoring/default-policy")
+        .set("X-CSRF-Token", admin.csrf)
+        .send({ violationThreshold: 3 });
+
+      const staleRes = await student.agent
+        .post(`/api/v1/student/exams/${examId}/start`)
+        .set("X-CSRF-Token", student.csrf)
+        .send({ preflightToken: pre1.body.data.preflightToken });
+      expect(staleRes.status).toBe(409);
+      expect(staleRes.body.error.code).toBe("PREFLIGHT_POLICY_MISMATCH");
+
+      // Prepare unproctored exam in test mode, then flip NODE_ENV=production with production cookie guard
+      const teacher = await loginAs(app, actors.teacher.email);
+      const win = futureWindowIso(-60_000, 3_600_000);
+      const draftRes = await teacher.agent
+        .post("/api/v1/teacher/exams")
+        .set("X-CSRF-Token", teacher.csrf)
+        .send({
+          courseId: actors.course.id,
+          title: "Prod Guard Exam",
+          durationMinutes: 30,
+          passingMarks: 1,
+          maxAttempts: 1,
+          windowStart: win.windowStart,
+          windowEnd: win.windowEnd,
+        });
+      const prodExamId = draftRes.body.data.id as string;
+      await teacher.agent
+        .post(`/api/v1/teacher/exams/${prodExamId}/questions`)
+        .set("X-CSRF-Token", teacher.csrf)
+        .send({
+          type: "TRUE_FALSE",
+          prompt: "Prod forbids unproctored?",
+          marks: 2,
+          options: [
+            { text: "True", isCorrect: true },
+            { text: "False", isCorrect: false },
+          ],
+        });
+      await teacher.agent
+        .post(`/api/v1/teacher/exams/${prodExamId}/submit-for-approval`)
+        .set("X-CSRF-Token", teacher.csrf);
+
+      const legacyBypassExam = await createActiveProctoredExam({
+        app,
+        actors,
+        allowUnproctoredDev: true,
+        title: "Flagged Bypass Exam",
+      });
+
+      process.env.NODE_ENV = "production";
+      process.env.COOKIE_SECURE = "true";
+      resetEnvCacheForTest();
+
       const prodApprove = await admin.agent
         .post(`/api/v1/admin/exams/${prodExamId}/approve`)
         .set("X-CSRF-Token", admin.csrf)
@@ -522,6 +531,12 @@ describe("Phase 5 Policy Inheritance, Preflight Handshakes & Production Security
       expect(prodStartBypass.body.error.code).toBe("UNPROCTORED_FORBIDDEN_IN_PRODUCTION");
     } finally {
       process.env.NODE_ENV = "test";
+      if (origSessionSecret === undefined) delete process.env.SESSION_SECRET;
+      else process.env.SESSION_SECRET = origSessionSecret;
+      if (origCsrfSecret === undefined) delete process.env.CSRF_SECRET;
+      else process.env.CSRF_SECRET = origCsrfSecret;
+      if (origCookieSecure === undefined) delete process.env.COOKIE_SECURE;
+      else process.env.COOKIE_SECURE = origCookieSecure;
       resetEnvCacheForTest();
     }
   });
