@@ -1,0 +1,88 @@
+# Local & institutional production-like Compose stack.
+# Deployments MUST keep PostgreSQL, API, and ClamAV on private internal networks and
+# terminate public TLS 1.2+ (HTTPS) in front of the `web` service (or reverse proxy).
+# Pariksha API enforces single-instance realtime/rate-limit semantics unless a shared Redis adapter is added.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pariksha_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in runtime env}
+      POSTGRES_DB: ${POSTGRES_DB:-pariksha}
+    volumes:
+      - pariksha_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-pariksha_app} -d ${POSTGRES_DB:-pariksha}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  clamav:
+    build:
+      context: .
+      dockerfile: Dockerfile.clamav
+    restart: unless-stopped
+    volumes:
+      - pariksha_clamdb:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --config-file=/etc/clamav/clamd.conf --ping 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 120s
+
+  migrator:
+    build:
+      context: .
+      dockerfile: Dockerfile.migrator
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:-postgresql://${POSTGRES_USER:-pariksha_app}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-pariksha}?schema=public}
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    restart: unless-stopped
+    # Single API replica required while Socket.IO rooms & rate limiters run in-memory
+    deploy:
+      replicas: 1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrator:
+        condition: service_completed_successfully
+      clamav:
+        condition: service_healthy
+    env_file:
+      - ${PARIKSHA_PROD_ENV_FILE:-./.env.production}
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      UPLOAD_DIR: /var/lib/pariksha/uploads
+      CLAMD_CONFIG_FILE: /etc/clamav/pariksha-clamd.conf
+      MALWARE_SCAN_COMMAND: ${MALWARE_SCAN_COMMAND:-/usr/local/bin/pariksha-clamscan}
+      MALWARE_SCAN_REQUIRED: ${MALWARE_SCAN_REQUIRED:-true}
+    volumes:
+      - pariksha_uploads:/var/lib/pariksha/uploads
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  pariksha_pgdata:
+  pariksha_uploads:
+  pariksha_clamdb:
