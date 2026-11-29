@@ -285,7 +285,7 @@ export function AcademicCalendarPage() {
             : "Consolidated schedule of authorized examination windows and coursework deadlines."
         }
         badges={
-          <Badge variant="outline" className="gap-1 font-mono text-[11px]">
+          <Badge variant="outline" className="gap-1 font-mono">
             <Globe className="h-3 w-3" aria-hidden="true" />
             {localTimeZone}
           </Badge>
@@ -409,7 +409,7 @@ export function AcademicCalendarPage() {
           {viewMode !== "agenda" && (
             <Card className="lg:col-span-8">
               <CardContent className="p-0">
-                <div className="grid grid-cols-7 border-b border-border bg-muted/45 text-center text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <div className="grid grid-cols-7 border-b border-border bg-muted/45 text-center text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {WEEKDAY_LABELS.map((day) => (
                     <div key={day} className="py-2.5">
                       {day}
@@ -434,7 +434,7 @@ export function AcademicCalendarPage() {
                           <div className="flex items-center justify-between">
                             <span
                               className={cn(
-                                "inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-[11px]",
+                                "inline-flex h-6 w-6 items-center justify-center rounded-full font-mono text-xs tabular-nums",
                                 isToday
                                   ? "bg-primary font-semibold text-primary-foreground"
                                   : "text-foreground",
@@ -443,7 +443,7 @@ export function AcademicCalendarPage() {
                               {cell.date.getDate()}
                             </span>
                             {dayEvents.length > 0 && (
-                              <span className="font-mono text-[10px] text-muted-foreground">
+                              <span className="font-mono text-xs text-muted-foreground tabular-nums">
                                 {dayEvents.length}
                               </span>
                             )}
@@ -455,7 +455,7 @@ export function AcademicCalendarPage() {
                                 to={ev.href}
                                 title={`${ev.courseCode}: ${ev.title} (${formatDateTimeShort(ev.startsAtIso)})`}
                                 className={cn(
-                                  "block truncate rounded border px-1.5 py-0.5 text-[10px] font-medium transition-opacity hover:opacity-85",
+                                  "block truncate rounded border px-1.5 py-0.5 text-xs font-medium transition-opacity hover:opacity-85",
                                   ev.kind === "examination"
                                     ? "border-primary/30 bg-primary/10 text-primary"
                                     : "border-champagne-border bg-champagne text-champagne-foreground",
@@ -465,7 +465,7 @@ export function AcademicCalendarPage() {
                               </Link>
                             ))}
                             {dayEvents.length > 3 && (
-                              <span className="block px-1 text-[10px] text-muted-foreground">
+                              <span className="block px-1 text-xs text-muted-foreground">
                                 +{dayEvents.length - 3} more
                               </span>
                             )}
@@ -492,7 +492,7 @@ export function AcademicCalendarPage() {
                           </p>
                           <div className="mt-2 space-y-2">
                             {dayEvents.length === 0 ? (
-                              <p className="text-[11px] text-muted-foreground/60">No items</p>
+                              <p className="text-xs text-muted-foreground/75">No items</p>
                             ) : (
                               dayEvents.map((ev) => (
                                 <Link
@@ -505,13 +505,13 @@ export function AcademicCalendarPage() {
                                       : "border-champagne-border bg-champagne text-champagne-foreground",
                                   )}
                                 >
-                                  <span className="font-mono text-[10px] font-semibold">
+                                  <span className="font-mono text-xs font-semibold">
                                     {ev.courseCode}
                                   </span>
                                   <span className="mt-0.5 block font-medium leading-snug">
                                     {ev.title}
                                   </span>
-                                  <span className="mt-1 block font-mono text-[10px] opacity-80">
+                                  <span className="mt-1 block font-mono text-xs opacity-80 tabular-nums">
                                     {new Date(ev.startsAtIso).toLocaleTimeString(undefined, {
                                       hour: "2-digit",
                                       minute: "2-digit",
@@ -538,43 +538,44 @@ export function AcademicCalendarPage() {
                 Authoritative server schedule presented in {localTimeZone}.
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-2.5">
-              {upcomingAgenda.map((ev) => (
-                <Link
-                  key={ev.id}
-                  to={ev.href}
-                  className="flex items-start justify-between gap-3 rounded-md border border-border bg-background/60 p-3 text-xs transition-colors hover:bg-muted/50"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant={ev.kind === "examination" ? "default" : "champagne"}
-                        className="gap-1 text-[10px]"
-                      >
-                        {ev.kind === "examination" ? (
-                          <ClipboardCheck className="h-3 w-3" />
-                        ) : (
-                          <FileText className="h-3 w-3" />
-                        )}
-                        {ev.kind === "examination" ? "Exam" : "Assignment"}
-                      </Badge>
-                      <Badge variant="outline" className="font-mono text-[10px]">
-                        {ev.courseCode}
-                      </Badge>
-                      <Badge variant="outline" className="text-[10px]">
-                        {ev.statusLabel}
-                      </Badge>
-                    </div>
-                    <p className="font-medium text-foreground">{ev.title}</p>
-                    <p className="flex items-center gap-1 font-mono text-[11px] text-muted-foreground">
-                      <Clock className="h-3 w-3 shrink-0" />
-                      {ev.endsAtIso
-                        ? `${formatDateTimeShort(ev.startsAtIso)} → ${formatDateTimeShort(ev.endsAtIso)}`
-                        : `Due ${formatDateTimeShort(ev.startsAtIso)}`}
-                    </p>
-                  </div>
-                </Link>
-              ))}
+            <CardContent>
+              <ul className="divide-y divide-border">
+                {upcomingAgenda.map((ev) => (
+                  <li key={ev.id} className="py-3 first:pt-0 last:pb-0">
+                    <Link
+                      to={ev.href}
+                      className="group block space-y-1 text-xs transition-colors"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant={ev.kind === "examination" ? "default" : "champagne"}
+                          className="gap-1"
+                        >
+                          {ev.kind === "examination" ? (
+                            <ClipboardCheck className="h-3 w-3" />
+                          ) : (
+                            <FileText className="h-3 w-3" />
+                          )}
+                          {ev.kind === "examination" ? "Exam" : "Assignment"}
+                        </Badge>
+                        <span className="font-mono font-semibold text-primary">
+                          {ev.courseCode}
+                        </span>
+                        <span className="text-muted-foreground">· {ev.statusLabel}</span>
+                      </div>
+                      <p className="font-medium text-foreground group-hover:text-primary group-hover:underline">
+                        {ev.title}
+                      </p>
+                      <p className="flex items-center gap-1 font-mono text-xs text-muted-foreground tabular-nums">
+                        <Clock className="h-3 w-3 shrink-0" />
+                        {ev.endsAtIso
+                          ? `${formatDateTimeShort(ev.startsAtIso)} → ${formatDateTimeShort(ev.endsAtIso)}`
+                          : `Due ${formatDateTimeShort(ev.startsAtIso)}`}
+                      </p>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </CardContent>
           </Card>
         </div>

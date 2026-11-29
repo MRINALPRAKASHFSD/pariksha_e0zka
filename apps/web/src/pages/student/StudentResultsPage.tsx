@@ -22,10 +22,12 @@ import type { StudentResultsDashboardDto } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
 import { useToast } from "@/context/toast-context";
 import { CHART_THEME } from "@/lib/chartTheme";
-import { formatDateTimeShort } from "@/lib/examUi";
+import { formatDateTimeShort, formatSelectionPolicyLabel } from "@/lib/examUi";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetricCard } from "@/components/ui/metric-card";
+import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function StudentResultsPage() {
@@ -95,59 +97,41 @@ export function StudentResultsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Exam Results &amp; Performance</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          View officially published examination scores, detailed question scorecards, and downloadable PDF marksheets. Unpublished grades remain hidden until released by faculty or administration.
-        </p>
-      </div>
+      <PageHeader
+        title="Exam Results &amp; Performance"
+        description="Official published examination scores, question-level scorecards, and verifiable PDF marksheets. Unpublished results stay hidden until released."
+      />
 
       {/* Performance Analytics Summary */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <GraduationCap className="h-3.5 w-3.5" />
-              Published Exams
-            </CardDescription>
-            <CardTitle className="text-2xl">{analytics.publishedExamsCount}</CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <TrendingUp className="h-3.5 w-3.5" />
-              Average Percentage
-            </CardDescription>
-            <CardTitle className="text-2xl tabular-nums">
-              {analytics.publishedExamsCount > 0 ? `${analytics.averagePercentage}%` : "N/A"}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-success" />
-              Pass Rate
-            </CardDescription>
-            <CardTitle className="text-2xl tabular-nums">
-              {analytics.publishedExamsCount > 0
-                ? `${analytics.passRate}% (${analytics.passedCount}/${analytics.publishedExamsCount})`
-                : "N/A"}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <Award className="h-3.5 w-3.5 text-warning" />
-              Highest Score
-            </CardDescription>
-            <CardTitle className="text-2xl tabular-nums">
-              {analytics.publishedExamsCount > 0 ? `${analytics.highestPercentage}%` : "N/A"}
-            </CardTitle>
-          </CardHeader>
-        </Card>
+        <MetricCard
+          label="Published Exams"
+          icon={GraduationCap}
+          value={analytics.publishedExamsCount}
+          detail="Official scorecards released"
+        />
+        <MetricCard
+          label="Average Percentage"
+          icon={TrendingUp}
+          value={analytics.publishedExamsCount > 0 ? `${analytics.averagePercentage}%` : "N/A"}
+          detail="Mean across published exams"
+        />
+        <MetricCard
+          label="Pass Rate"
+          icon={CheckCircle2}
+          value={analytics.publishedExamsCount > 0 ? `${analytics.passRate}%` : "N/A"}
+          detail={
+            analytics.publishedExamsCount > 0
+              ? `${analytics.passedCount}/${analytics.publishedExamsCount} exams passed`
+              : "No released scorecards"
+          }
+        />
+        <MetricCard
+          label="Highest Score"
+          icon={Award}
+          value={analytics.publishedExamsCount > 0 ? `${analytics.highestPercentage}%` : "N/A"}
+          detail="Peak published percentage"
+        />
       </div>
 
       {/* Trend & Course Breakdown */}
@@ -182,6 +166,7 @@ export function StudentResultsPage() {
                     name="Score (%)"
                     fill={CHART_THEME.series.primary}
                     radius={[4, 4, 0, 0]}
+                    maxBarSize={48}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -193,25 +178,27 @@ export function StudentResultsPage() {
               <CardTitle className="text-base">Performance by Course</CardTitle>
               <CardDescription>Aggregated across published results</CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
-              {analytics.byCourse.map((c) => (
-                <div
-                  key={c.courseCode}
-                  className="flex items-center justify-between rounded-md border p-3 text-sm"
-                >
-                  <div>
-                    <div className="font-medium">
-                      {c.courseCode} — {c.courseTitle}
+            <CardContent>
+              <ul className="divide-y divide-border">
+                {analytics.byCourse.map((c) => (
+                  <li
+                    key={c.courseCode}
+                    className="flex items-center justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">
+                        <span className="font-mono text-primary">{c.courseCode}</span> — {c.courseTitle}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {c.examsCount} exam(s) · {c.passedCount} passed
+                      </p>
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      {c.examsCount} exam(s) · {c.passedCount} passed
-                    </div>
-                  </div>
-                  <Badge variant="outline" className="font-mono">
-                    {c.averagePercentage}%
-                  </Badge>
-                </div>
-              ))}
+                    <span className="shrink-0 font-mono text-sm font-semibold text-foreground tabular-nums">
+                      {c.averagePercentage}%
+                    </span>
+                  </li>
+                ))}
+              </ul>
             </CardContent>
           </Card>
         </div>
@@ -220,7 +207,7 @@ export function StudentResultsPage() {
       {/* Published Results List */}
       <Card>
         <CardHeader>
-          <CardTitle className="text-lg">Published Examination Results ({results.length})</CardTitle>
+          <CardTitle className="text-base">Published Examination Results ({results.length})</CardTitle>
           <CardDescription>
             Official scores calculated according to each examination&apos;s institutional result-selection policy.
           </CardDescription>
@@ -235,25 +222,28 @@ export function StudentResultsPage() {
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <ul className="divide-y divide-border">
               {results.map((item) => (
-                <div
+                <li
                   key={item.resultId}
-                  className="flex flex-col justify-between gap-4 rounded-lg border p-4 sm:flex-row sm:items-center"
+                  className="flex flex-col justify-between gap-4 py-4 first:pt-0 last:pb-0 sm:flex-row sm:items-center"
                 >
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Badge variant="outline">{item.courseCode}</Badge>
+                      <span className="font-mono text-xs font-semibold text-primary">
+                        {item.courseCode}
+                      </span>
                       <Badge variant={item.passed ? "success" : "destructive"}>
                         {item.passed ? "PASSED" : "NOT PASSED"}
                       </Badge>
-                      <Badge variant="outline">Official Attempt #{item.attemptNumber}</Badge>
-                      <Badge variant="outline">{item.selectionPolicy.replace(/_/g, " ")}</Badge>
+                      <span className="text-xs text-muted-foreground">
+                        Attempt #{item.attemptNumber} · {formatSelectionPolicyLabel(item.selectionPolicy)}
+                      </span>
                     </div>
-                    <p className="text-base font-semibold">{item.examTitle}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-base font-semibold text-foreground">{item.examTitle}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
                       Score:{" "}
-                      <strong className="text-foreground">
+                      <strong className="font-mono text-foreground">
                         {item.obtainedMarks} / {item.totalMarks} ({item.percentage}%)
                       </strong>{" "}
                       · Passing: {item.passingMarks} · Published: {formatDateTimeShort(item.publishedAt)}
@@ -278,9 +268,9 @@ export function StudentResultsPage() {
                       View Scorecard
                     </Button>
                   </div>
-                </div>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </CardContent>
       </Card>

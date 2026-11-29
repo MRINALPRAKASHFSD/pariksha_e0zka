@@ -4,13 +4,10 @@ import {
   ArrowRight,
   BookOpen,
   CalendarClock,
-  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   Clock,
-  FileText,
   GraduationCap,
-  KeyRound,
   Play,
   Receipt,
 } from "lucide-react";
@@ -114,21 +111,6 @@ export function StudentDashboardPage() {
             <Button asChild variant="outline" size="sm">
               <Link to="/student/assignments">View Assignments</Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/student/calendar">
-                <CalendarDays className="h-4 w-4" />
-                Calendar
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/student/courses">My Courses</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/settings/security">
-                <KeyRound className="h-4 w-4" />
-                Security
-              </Link>
-            </Button>
           </>
         }
       />
@@ -142,9 +124,6 @@ export function StudentDashboardPage() {
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="default">Priority Assessment</Badge>
-                <Badge variant="outline" className="font-mono">
-                  {spotlightExam.courseCode}
-                </Badge>
                 <Badge
                   variant={getEligibilityBadgeVariant(spotlightExam.eligibilityStatus)}
                 >
@@ -153,9 +132,10 @@ export function StudentDashboardPage() {
                     spotlightExam.canResume,
                   )}
                 </Badge>
-                <Badge variant="outline">
-                  {spotlightExam.durationMinutes} min · {spotlightExam.totalMarks} marks
-                </Badge>
+                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                  {spotlightExam.courseCode} · {spotlightExam.durationMinutes} min ·{" "}
+                  {spotlightExam.totalMarks} marks
+                </span>
               </div>
               <h2 className="break-words font-display text-lg font-semibold tracking-tight text-foreground">
                 {spotlightExam.title}
@@ -202,7 +182,7 @@ export function StudentDashboardPage() {
       )}
 
       {/* Academic Progress KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Active Courses"
           icon={BookOpen}
@@ -215,14 +195,7 @@ export function StudentDashboardPage() {
           icon={CalendarClock}
           loading={loading}
           value={data?.counts.pendingAssignments ?? 0}
-          detail="Coursework due"
-        />
-        <MetricCard
-          label="Submitted Work"
-          icon={FileText}
-          loading={loading}
-          value={data?.counts.submittedAssignments ?? 0}
-          detail="Uploaded coursework"
+          detail={`${data?.counts.submittedAssignments ?? 0} submitted`}
         />
         <MetricCard
           label="Assignment Grades"
@@ -331,7 +304,7 @@ export function StudentDashboardPage() {
         <div className="min-w-0 space-y-6 lg:col-span-7">
           {/* Published Exam Scorecards */}
           <Card>
-            <CardHeader className="flex flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
+            <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
               <div className="min-w-0">
                 <CardTitle className="text-base">Recent Published Examination Results</CardTitle>
                 <CardDescription>
@@ -342,12 +315,12 @@ export function StudentDashboardPage() {
                 <Link to="/student/results">All Results</Link>
               </Button>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-4">
               {resultsData && resultsData.analytics.publishedExamsCount > 0 && (
-                <div className="space-y-1.5 rounded-md border border-border bg-muted/30 p-3 text-xs">
-                  <div className="flex justify-between">
+                <div className="space-y-1.5 border-b border-border pb-3 text-xs">
+                  <div className="flex justify-between gap-2">
                     <span className="text-muted-foreground">Cumulative Exam Average</span>
-                    <span className="font-mono font-semibold text-foreground">
+                    <span className="font-mono font-semibold text-foreground tabular-nums">
                       {resultsData.analytics.averagePercentage}% · Pass rate{" "}
                       {resultsData.analytics.passRate}%
                     </span>
@@ -364,34 +337,34 @@ export function StudentDashboardPage() {
               {loading ? (
                 <Skeleton className="h-24 w-full" />
               ) : resultsData && resultsData.results.length > 0 ? (
-                <div className="space-y-2">
+                <ul className="divide-y divide-border">
                   {resultsData.results.slice(0, 4).map((res) => (
-                    <div
+                    <li
                       key={res.resultId}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs first:pt-0 last:pb-0"
                     >
-                      <div className="min-w-0 space-y-0.5">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant="outline" className="font-mono">
+                          <span className="font-mono font-semibold text-primary">
                             {res.courseCode}
-                          </Badge>
+                          </span>
                           <Badge variant={res.passed ? "success" : "destructive"}>
                             {res.passed ? "PASSED" : "NOT PASSED"}
                           </Badge>
                         </div>
-                        <p className="break-words pt-0.5 text-sm font-medium text-foreground">
+                        <p className="break-words text-sm font-medium text-foreground">
                           {res.examTitle}
                         </p>
-                        <p className="font-mono text-muted-foreground">
+                        <p className="font-mono text-muted-foreground tabular-nums">
                           Score: {res.obtainedMarks} / {res.totalMarks} ({res.percentage}%)
                         </p>
                       </div>
                       <Button asChild size="sm" variant="outline">
                         <Link to={`/student/results/${res.examId}`}>View Scorecard</Link>
                       </Button>
-                    </div>
+                    </li>
                   ))}
-                </div>
+                </ul>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Published examination scorecards appear here once released by faculty or administration.

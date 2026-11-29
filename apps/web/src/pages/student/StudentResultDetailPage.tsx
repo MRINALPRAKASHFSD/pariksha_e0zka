@@ -10,6 +10,7 @@ import {
   formatQuestionTypeLabel,
   formatSubmissionReasonLabel,
 } from "@/lib/examUi";
+import { ParikshaLogo } from "@/components/ParikshaLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -100,6 +101,7 @@ export function StudentResultDetailPage() {
             </Link>
           </Button>
           <div className="flex flex-wrap items-center gap-2">
+            <ParikshaLogo variant="monogram" size="xs" decorative />
             <Badge variant="outline">{result.courseCode}</Badge>
             <Badge variant={result.passed ? "success" : "destructive"}>
               {result.passed ? "PASSED" : "NOT PASSED"}
