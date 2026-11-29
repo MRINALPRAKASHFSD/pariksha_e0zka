@@ -2,12 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
-  BookOpen,
-  CalendarClock,
-  CheckCircle2,
   ClipboardCheck,
   Clock,
-  GraduationCap,
   Play,
   Receipt,
 } from "lucide-react";
@@ -27,7 +23,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -117,105 +112,119 @@ export function StudentDashboardPage() {
 
       {error && <Alert variant="destructive">{error}</Alert>}
 
-      {/* Candidate Priority Examination Spotlight */}
+      {/* Candidate Priority Examination Spotlight (Concept C Action Stage) */}
       {spotlightExam && (
-        <Card className="border-primary/35 bg-card">
-          <CardContent className="flex flex-col justify-between gap-4 pt-5 md:flex-row md:items-center">
-            <div className="min-w-0 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="default">Priority Assessment</Badge>
-                <Badge
-                  variant={getEligibilityBadgeVariant(spotlightExam.eligibilityStatus)}
-                >
-                  {formatEligibilityStatusLabel(
-                    spotlightExam.eligibilityStatus,
-                    spotlightExam.canResume,
-                  )}
-                </Badge>
-                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                  {spotlightExam.courseCode} · {spotlightExam.durationMinutes} min ·{" "}
-                  {spotlightExam.totalMarks} marks
-                </span>
-              </div>
-              <h2 className="break-words font-display text-lg font-semibold tracking-tight text-foreground">
-                {spotlightExam.title}
-              </h2>
-              <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <Clock className="h-3.5 w-3.5 text-primary" />
-                <span>
-                  Window: {formatDateTimeShort(spotlightExam.windowStart)} →{" "}
-                  {formatDateTimeShort(spotlightExam.windowEnd)}
-                </span>
-              </p>
+        <section
+          aria-label="Priority Assessment"
+          className="flex flex-col justify-between gap-5 rounded-xl bg-brand-institutional p-5 text-brand-institutional-foreground sm:p-6 md:flex-row md:items-center"
+        >
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded bg-brand-institutional-gold/20 px-2 py-0.5 text-xs font-semibold text-brand-institutional-gold">
+                Priority Assessment
+              </span>
+              <Badge variant={getEligibilityBadgeVariant(spotlightExam.eligibilityStatus)}>
+                {formatEligibilityStatusLabel(
+                  spotlightExam.eligibilityStatus,
+                  spotlightExam.canResume,
+                )}
+              </Badge>
+              <span className="font-mono text-xs tabular-nums text-brand-institutional-foreground/80">
+                {spotlightExam.courseCode} · {spotlightExam.durationMinutes} min ·{" "}
+                {spotlightExam.totalMarks} marks
+              </span>
             </div>
+            <h2 className="break-words font-display text-xl font-semibold tracking-tight text-brand-institutional-foreground">
+              {spotlightExam.title}
+            </h2>
+            <p className="flex flex-wrap items-center gap-2 text-xs text-brand-institutional-foreground/80">
+              <Clock className="h-3.5 w-3.5 text-brand-institutional-gold" />
+              <span>
+                Window: {formatDateTimeShort(spotlightExam.windowStart)} &rarr;{" "}
+                {formatDateTimeShort(spotlightExam.windowEnd)}
+              </span>
+            </p>
+          </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              {spotlightExam.canResume && spotlightExam.activeAttemptId ? (
-                <Button
-                  onClick={() =>
-                    navigate(
-                      `/student/exams/${spotlightExam.id}/attempt/${spotlightExam.activeAttemptId}`,
-                    )
-                  }
-                >
-                  <Play className="h-4 w-4" />
-                  Resume Examination
-                </Button>
-              ) : spotlightExam.canStart && spotlightExam.requiresPreflight ? (
-                <Button
-                  onClick={() => navigate(`/student/exams/${spotlightExam.id}/preflight`)}
-                >
-                  <Play className="h-4 w-4" />
-                  System Preflight &amp; Start
-                </Button>
-              ) : (
-                <Button asChild>
-                  <Link to="/student/exams">
-                    <ClipboardCheck className="h-4 w-4" />
-                    Open Examinations
-                  </Link>
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {spotlightExam.canResume && spotlightExam.activeAttemptId ? (
+              <Button
+                className="rounded-full bg-brand-institutional-foreground text-brand-institutional hover:bg-brand-institutional-foreground/90"
+                onClick={() =>
+                  navigate(
+                    `/student/exams/${spotlightExam.id}/attempt/${spotlightExam.activeAttemptId}`,
+                  )
+                }
+              >
+                <Play className="h-4 w-4" />
+                Resume Examination
+              </Button>
+            ) : spotlightExam.canStart && spotlightExam.requiresPreflight ? (
+              <Button
+                className="rounded-full bg-brand-institutional-foreground text-brand-institutional hover:bg-brand-institutional-foreground/90"
+                onClick={() => navigate(`/student/exams/${spotlightExam.id}/preflight`)}
+              >
+                <Play className="h-4 w-4" />
+                System Preflight &amp; Start
+              </Button>
+            ) : (
+              <Button
+                asChild
+                className="rounded-full bg-brand-institutional-foreground text-brand-institutional hover:bg-brand-institutional-foreground/90"
+              >
+                <Link to="/student/exams">
+                  <ClipboardCheck className="h-4 w-4" />
+                  Open Examinations
+                </Link>
+              </Button>
+            )}
+          </div>
+        </section>
       )}
 
-      {/* Academic Progress KPIs */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          label="Active Courses"
-          icon={BookOpen}
-          loading={loading}
-          value={data?.counts.activeEnrollments ?? 0}
-          detail="Enrolled terms"
-        />
-        <MetricCard
-          label="Pending Assignments"
-          icon={CalendarClock}
-          loading={loading}
-          value={data?.counts.pendingAssignments ?? 0}
-          detail={`${data?.counts.submittedAssignments ?? 0} submitted`}
-        />
-        <MetricCard
-          label="Assignment Grades"
-          icon={CheckCircle2}
-          loading={loading}
-          value={data?.counts.publishedGrades ?? 0}
-          detail="Released marks & feedback"
-        />
-        <MetricCard
-          label="Exam Scorecards"
-          icon={GraduationCap}
-          loading={loading}
-          value={data?.counts.publishedExamResults ?? 0}
-          detail={
-            resultsData && resultsData.analytics.publishedExamsCount > 0
+      {/* Calm Academic Progress Ledger (Concept B Editorial Strip) */}
+      <section
+        aria-label="Academic Progress Summary"
+        className="grid divide-y divide-border rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"
+      >
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Active Courses</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+            {loading ? "—" : (data?.counts.activeEnrollments ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Enrolled terms</p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Pending Assignments</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-champagne-foreground">
+            {loading ? "—" : (data?.counts.pendingAssignments ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {data?.counts.submittedAssignments ?? 0} submitted
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Assignment Grades</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+            {loading ? "—" : (data?.counts.publishedGrades ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Released marks &amp; feedback</p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Exam Scorecards</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-primary">
+            {loading ? "—" : (data?.counts.publishedExamResults ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {resultsData && resultsData.analytics.publishedExamsCount > 0
               ? `Mean ${resultsData.analytics.averagePercentage}%`
-              : "Official released results"
-          }
-        />
-      </div>
+              : "Official released results"}
+          </p>
+        </div>
+      </section>
 
       {/* Candidate Split Layout: Deadlines & Coursework (5 cols) | Published Results & Attempt Receipts (7 cols) */}
       <div className="grid gap-6 lg:grid-cols-12">

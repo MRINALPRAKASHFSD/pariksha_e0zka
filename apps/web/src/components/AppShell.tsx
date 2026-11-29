@@ -100,12 +100,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("keydown", handleGlobalShortcut);
   }, [isExamFocusMode, user?.mustChangePassword]);
 
+  const isFullBleedExperience =
+    !isExamFocusMode && (location.pathname === "/" || location.pathname === "/login");
+
   const isPublicMarketingOrAuth =
     status !== "authenticated" &&
-    (location.pathname === "/" ||
-      location.pathname === "/login" ||
-      location.pathname === "/security" ||
-      location.pathname === "/unauthorized");
+    (location.pathname === "/security" || location.pathname === "/unauthorized");
 
   const navItems: NavItem[] = useMemo(() => {
     if (status === "authenticated" && user) {
@@ -213,7 +213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   "flex items-center rounded-md px-3 py-2 text-sm transition-colors",
                   collapsed ? "justify-center px-2" : "justify-between gap-2",
                   active
-                    ? "bg-primary/10 font-semibold text-primary"
+                    ? "bg-primary/12 font-semibold text-primary"
                     : "font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground",
                 )}
               >
@@ -236,6 +236,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="min-h-screen bg-background text-foreground">
         <main className="mx-auto max-w-7xl p-4 md:p-6">{children}</main>
+      </div>
+    );
+  }
+
+  if (isFullBleedExperience) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        {status === "authenticated" && user && !user.mustChangePassword && (
+          <CommandPalette open={commandOpen} onOpenChange={setCommandOpen} />
+        )}
+        {children}
       </div>
     );
   }

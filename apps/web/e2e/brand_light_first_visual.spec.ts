@@ -29,6 +29,7 @@ async function assertAllImagesLoadedAndLocal(page: Page, label: string) {
   const imgs = await page.evaluate(() =>
     Array.from(document.querySelectorAll("img")).map((img) => ({
       src: img.getAttribute("src") ?? "",
+      loading: img.getAttribute("loading") ?? "",
       complete: img.complete,
       naturalWidth: img.naturalWidth,
       naturalHeight: img.naturalHeight,
@@ -37,7 +38,11 @@ async function assertAllImagesLoadedAndLocal(page: Page, label: string) {
   );
   expect(imgs.length).toBeGreaterThan(0);
   for (const img of imgs) {
-    expect(img.src, `${label}: image must be local`).toMatch(/^\/brand\//);
+    expect(img.src, `${label}: image must be local`).toMatch(/^\/(brand|photography)\//);
+    if (img.loading === "lazy") {
+      // Below-the-fold lazy images decode once scrolled into the viewport
+      continue;
+    }
     expect(img.complete, `${label}: ${img.src} did not complete loading`).toBe(true);
     expect(img.naturalWidth, `${label}: ${img.src} naturalWidth <= 0`).toBeGreaterThan(0);
   }
@@ -86,7 +91,7 @@ test.describe("Pariksha by EOZKA Brand Identity & Light-First Default", () => {
     page.on("response", (res) => {
       const url = res.url();
       if (
-        (url.includes("/brand/") || url.includes("/theme-init.js")) &&
+        (url.includes("/brand/") || url.includes("/photography/") || url.includes("/theme-init.js")) &&
         res.status() >= 400
       ) {
         failedAssetResponses.push(`${res.status()} ${url}`);
@@ -113,6 +118,15 @@ test.describe("Pariksha by EOZKA Brand Identity & Light-First Default", () => {
     await expect(page.getByText(/Pariksha by EOZKA/i).first()).toBeVisible();
     await expect(page.locator('img[src="/brand/pariksha-logo-light.svg"]').first()).toBeVisible();
     await expect(page.locator('img[src="/brand/eozka-logo-light.svg"]').first()).toBeVisible();
+
+    // Verify interactive Role-Preview Dock switches cleanly without mutating browser storage
+    await page.getByRole("button", { name: "Faculty Authoring" }).click();
+    await expect(page.getByText("Three-Pane Examination Studio")).toBeVisible();
+    await page.getByRole("button", { name: "Admin Approval" }).click();
+    await expect(page.getByText("Institutional Governance Console")).toBeVisible();
+    await page.getByRole("button", { name: "Candidate Focus Mode" }).click();
+    await expect(page.getByText("Distraction-Free Examination Room")).toBeVisible();
+
     await assertAllImagesLoadedAndLocal(page, "Landing Light 1440");
     await assertNoHorizontalOverflow(page, "Landing Light 1440");
     await expectZeroWcag(page, "Landing Light 1440");

@@ -3,16 +3,12 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight,
   BarChart3,
-  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Database,
-  GraduationCap,
   Lock,
   ScrollText,
   ShieldAlert,
-  ShieldCheck,
-  Users,
 } from "lucide-react";
 import type {
   AdminDashboardStatsDto,
@@ -29,7 +25,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -128,56 +123,86 @@ export function AdminDashboardPage() {
 
       {error && <Alert variant="destructive">{error}</Alert>}
 
-      {/* Operational Command Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          label="Courses"
-          icon={BookOpen}
-          loading={loading}
-          value={data?.courses.total ?? 0}
-          detail={
-            loading
-              ? "Loading..."
-              : `${data?.courses.active ?? 0} Active · ${data?.courses.archived ?? 0} Archived`
-          }
-        />
-        <MetricCard
-          label="Registered Users"
-          icon={Users}
-          loading={loading}
-          value={data?.users.total ?? 0}
-          detail={
-            loading
-              ? "Loading..."
-              : `${data?.users.byRole.TEACHER ?? 0} Faculty · ${data?.users.byRole.STUDENT ?? 0} Students`
-          }
-        />
-        <MetricCard
-          label="Active Enrollments"
-          icon={GraduationCap}
-          loading={loading}
-          value={data?.enrollments.active ?? 0}
-          detail={
-            loading
-              ? "Loading..."
-              : `${data?.enrollments.completed ?? 0} completed · ${data?.enrollments.dropped ?? 0} dropped`
-          }
-        />
-        <MetricCard
-          label="Live Attempts / Sessions"
-          icon={ShieldCheck}
-          loading={loading}
-          value={
-            health
-              ? `${health.activeExamAttemptsCount} / ${health.activeSessionsCount}`
-              : (data?.assignments.total ?? 0)
-          }
-          detail={
-            health
-              ? "Active exam attempts · Authenticated sessions"
-              : `${data?.assignments.published ?? 0} Published assignments`
-          }
-        />
+      {/* Priority Deep Navy Approval Spotlight + Continuous Institutional Metric Ledger (Concept C + B) */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="flex flex-col justify-between rounded-xl bg-brand-institutional p-5 text-brand-institutional-foreground lg:col-span-3">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-brand-institutional-foreground/80">
+              Pending Approvals
+            </p>
+            <p className="font-display text-3xl font-semibold tabular-nums text-brand-institutional-gold">
+              {loading ? "—" : pendingExams.length}
+            </p>
+          </div>
+          <div className="mt-4 flex items-center justify-between gap-2 border-t border-brand-institutional-gold/25 pt-3 text-xs">
+            <span className="text-brand-institutional-foreground/80">
+              {pendingExams.length === 0 ? "Queue clear" : "Awaiting sign-off"}
+            </span>
+            <Link
+              to="/admin/exams"
+              className="font-semibold text-brand-institutional-gold underline-offset-4 hover:underline"
+            >
+              Control &rarr;
+            </Link>
+          </div>
+        </div>
+
+        <section
+          aria-label="Operational Institutional Ledger"
+          className="grid divide-y divide-border rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:col-span-9 lg:grid-cols-4"
+        >
+          <div className="p-5">
+            <p className="text-xs font-medium text-muted-foreground">Courses</p>
+            <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+              {loading ? "—" : (data?.courses.total ?? 0)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {loading
+                ? "Loading..."
+                : `${data?.courses.active ?? 0} Active · ${data?.courses.archived ?? 0} Archived`}
+            </p>
+          </div>
+
+          <div className="p-5">
+            <p className="text-xs font-medium text-muted-foreground">Registered Users</p>
+            <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+              {loading ? "—" : (data?.users.total ?? 0)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {loading
+                ? "Loading..."
+                : `${data?.users.byRole.TEACHER ?? 0} Faculty · ${data?.users.byRole.STUDENT ?? 0} Students`}
+            </p>
+          </div>
+
+          <div className="p-5">
+            <p className="text-xs font-medium text-muted-foreground">Active Enrollments</p>
+            <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+              {loading ? "—" : (data?.enrollments.active ?? 0)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {loading
+                ? "Loading..."
+                : `${data?.enrollments.completed ?? 0} completed · ${data?.enrollments.dropped ?? 0} dropped`}
+            </p>
+          </div>
+
+          <div className="p-5">
+            <p className="text-xs font-medium text-muted-foreground">Live Attempts / Sessions</p>
+            <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+              {loading
+                ? "—"
+                : health
+                  ? `${health.activeExamAttemptsCount} / ${health.activeSessionsCount}`
+                  : (data?.assignments.total ?? 0)}
+            </p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {health
+                ? "Active exam attempts · Sessions"
+                : `${data?.assignments.published ?? 0} Published assignments`}
+            </p>
+          </div>
+        </section>
       </div>
 
       {/* Asymmetric Command Grid: Approval Queue + Academic/Integrity Pulse vs Posture + Audit Feed */}

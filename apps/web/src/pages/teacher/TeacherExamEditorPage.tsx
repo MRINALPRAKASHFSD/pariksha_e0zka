@@ -506,8 +506,8 @@ export function TeacherExamEditorPage() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+    <div className="mx-auto max-w-7xl space-y-6">
+      <div className="flex flex-col justify-between gap-4 border-b border-border pb-5 sm:flex-row sm:items-start">
         <div className="space-y-1.5">
           <Button asChild variant="ghost" size="sm" className="-ml-2">
             <Link to="/teacher/exams">
@@ -575,7 +575,7 @@ export function TeacherExamEditorPage() {
       {/* Section Switcher */}
       <nav
         aria-label="Examination studio sections"
-        className="flex flex-wrap gap-2 border-b border-border pb-3"
+        className="flex flex-wrap gap-1.5 rounded-xl border border-border bg-card p-1.5"
       >
         {(
           [

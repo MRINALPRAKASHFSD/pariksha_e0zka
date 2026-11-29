@@ -38,6 +38,9 @@
     --brand-navy-ink: 223.8 61.9% 16.5%;
     --brand-gold: 41.3 57.3% 47.5%;
     --brand-gold-deep: 38.1 52.1% 23.7%;
+    --institutional-navy: 223.8 61.9% 16.5%;
+    --institutional-navy-foreground: 45 40.0% 98.0%;
+    --institutional-gold: 42.0 60.6% 61.2%;
 
     --success: 158.9 53.3% 21.0%;
     --success-subtle: 155 27.3% 91.4%;
@@ -110,6 +113,9 @@
     --brand-navy-ink: 223.8 61.9% 16.5%;
     --brand-gold: 42.0 60.6% 61.2%;
     --brand-gold-deep: 39.2 52.2% 72.9%;
+    --institutional-navy: 223.8 61.9% 16.5%;
+    --institutional-navy-foreground: 45 40.0% 98.0%;
+    --institutional-gold: 42.0 60.6% 61.2%;
 
     --success: 156.8 40.1% 63.3%;
     --success-subtle: 156.7 28.1% 12.5%;
@@ -222,6 +228,19 @@
 
   .pariksha-enter {
     animation: parikshaEnter 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .hero-photo-scrim {
+    background: linear-gradient(
+      to top,
+      rgb(13 18 17 / 0.85) 0%,
+      rgb(13 18 17 / 0.25) 50%,
+      transparent 100%
+    );
+  }
+
+  .academic-photo {
+    filter: saturate(0.86) contrast(1.03) brightness(0.99);
   }
 
   body {
