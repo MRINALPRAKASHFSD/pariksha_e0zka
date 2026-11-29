@@ -1,6 +1,6 @@
 <div align="center">
   <img src="apps/web/public/brand/pariksha-monogram.svg" alt="Pariksha by EOZKA" width="72" height="72" />
-  <h1>Pariksha by EOZKA</h1>
+  <h1>Pariksha by eOzka </h1>
   <p><strong>Institutional online examination, coursework, grading, and browser proctoring platform</strong></p>
   <p><em>Augmenting Sentient.</em></p>
   <p>
