@@ -17,7 +17,7 @@ export default defineConfig({
     },
     {
       name: "webkit",
-      testMatch: /(phase5_[12]|phase9_visual_a11y)\.spec\.ts/,
+      testMatch: /(phase5_[12]|phase9_visual_a11y|brand_light_first_visual)\.spec\.ts/,
       use: { ...devices["Desktop Safari"] },
     },
   ],
