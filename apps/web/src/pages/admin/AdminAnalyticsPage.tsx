@@ -132,16 +132,12 @@ export function AdminAnalyticsPage() {
           detail={`${overview.finalizedAttempts} finalized attempts`}
         />
         <MetricCard
-          label="Institutional Pass Rate (Published)"
+          label="Published Pass Rate"
           icon={CheckCircle2}
-          value={
-            overview.publishedResults > 0
-              ? `${overview.overallPassRate}% (Mean ${overview.overallMeanPercentage}%)`
-              : "N/A"
-          }
+          value={overview.publishedResults > 0 ? `${overview.overallPassRate}%` : "N/A"}
           detail={
             overview.publishedResults > 0
-              ? `${overview.publishedResults} published official result(s)`
+              ? `Mean ${overview.overallMeanPercentage}% · ${overview.publishedResults} published result(s)`
               : "Mean: N/A · 0 published results"
           }
         />
@@ -196,6 +192,7 @@ export function AdminAnalyticsPage() {
                       dataKey="count"
                       name="Students"
                       fill={CHART_THEME.series.primary}
+                      maxBarSize={48}
                       radius={[4, 4, 0, 0]}
                     />
                   </BarChart>
@@ -213,42 +210,52 @@ export function AdminAnalyticsPage() {
               {overview.gradedAttempts} · Published results: {overview.publishedResults}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5">
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Finalization Reasons
               </p>
-              <div className="flex flex-wrap gap-2">
-                {data.submissionBreakdown.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">No finalized attempts yet.</span>
-                ) : (
-                  data.submissionBreakdown.map((item) => (
-                    <Badge key={item.reason} variant="outline">
-                      {item.reason}: {item.count}
-                    </Badge>
-                  ))
-                )}
-              </div>
+              {data.submissionBreakdown.length === 0 ? (
+                <span className="text-xs text-muted-foreground">No finalized attempts yet.</span>
+              ) : (
+                <ul className="divide-y divide-border border-y border-border text-xs">
+                  {data.submissionBreakdown.map((item) => (
+                    <li key={item.reason} className="flex items-center justify-between py-2">
+                      <span className="font-medium capitalize text-foreground">
+                        {item.reason.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums text-foreground">
+                        {item.count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Integrity Telemetry by Type
               </p>
-              <div className="flex flex-wrap gap-2">
-                {data.integrityBreakdown.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">No integrity events logged.</span>
-                ) : (
-                  data.integrityBreakdown.map((item) => (
-                    <Badge
-                      key={item.eventType}
-                      variant={item.strikeCount > 0 ? "destructive" : "outline"}
-                    >
-                      {item.eventType}: {item.totalCount} ({item.strikeCount} strikes)
-                    </Badge>
-                  ))
-                )}
-              </div>
+              {data.integrityBreakdown.length === 0 ? (
+                <span className="text-xs text-muted-foreground">No integrity events logged.</span>
+              ) : (
+                <ul className="divide-y divide-border border-y border-border text-xs">
+                  {data.integrityBreakdown.map((item) => (
+                    <li key={item.eventType} className="flex items-center justify-between gap-2 py-2">
+                      <span className="font-medium capitalize text-foreground">
+                        {item.eventType.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <span className="flex items-center gap-2 font-mono tabular-nums">
+                        <span className="text-muted-foreground">{item.totalCount} total</span>
+                        {item.strikeCount > 0 && (
+                          <Badge variant="destructive">{item.strikeCount} strikes</Badge>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </CardContent>
         </Card>

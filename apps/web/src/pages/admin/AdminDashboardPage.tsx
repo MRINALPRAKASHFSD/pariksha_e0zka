@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  Activity,
   ArrowRight,
   BarChart3,
   BookOpen,
-  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   Database,
@@ -88,7 +86,7 @@ export function AdminDashboardPage() {
     <div className="mx-auto max-w-6xl space-y-6">
       <PageHeader
         title="Administrator Console"
-        description={`Signed in as ${user?.fullName ?? ""} (${user?.email ?? ""}). Institutional command center for academic governance, approval queues, proctoring integrity, and system diagnostics.`}
+        description={`Signed in as ${user?.fullName ?? ""} (${user?.email ?? ""}). Command view for academic provisioning, approval queues, proctoring policies, and system posture.`}
         actions={
           <>
             <Button asChild size="sm">
@@ -98,21 +96,9 @@ export function AdminDashboardPage() {
               </Link>
             </Button>
             <Button asChild variant="outline" size="sm">
-              <Link to="/admin/calendar">
-                <CalendarDays className="h-4 w-4" />
-                Calendar
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
               <Link to="/admin/analytics">
                 <BarChart3 className="h-4 w-4" />
                 Analytics
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/admin/system-health">
-                <Activity className="h-4 w-4" />
-                System Health
               </Link>
             </Button>
           </>
@@ -220,7 +206,7 @@ export function AdminDashboardPage() {
               {loading ? (
                 <Skeleton className="h-24 w-full" />
               ) : pendingExams.length === 0 ? (
-                <div className="flex items-center gap-2.5 rounded-md border border-border bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                   <span>
                     Approval queue is clear. All submitted faculty examinations have been reviewed.
@@ -235,7 +221,7 @@ export function AdminDashboardPage() {
                     >
                       <div className="min-w-0 space-y-0.5">
                         <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="font-mono text-[10px]">
+                          <Badge variant="outline" className="font-mono">
                             {ex.courseCode}
                           </Badge>
                           <p className="truncate font-medium text-foreground">{ex.title}</p>
@@ -272,50 +258,50 @@ export function AdminDashboardPage() {
               </Button>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 text-xs">
-                <div className="rounded-md border border-border bg-background/50 p-3">
+              <div className="grid grid-cols-2 gap-4 divide-y divide-border/50 border-t border-border pt-3 text-xs sm:grid-cols-4 sm:divide-x sm:divide-y-0 sm:pt-4">
+                <div className="pt-2 sm:pt-0">
                   <p className="text-muted-foreground">Total Attempts</p>
                   <p className="mt-1 font-display text-xl font-semibold tabular-nums">
                     {analytics?.overview.totalAttempts ?? 0}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {analytics?.overview.finalizedAttempts ?? 0} finalized
                   </p>
                 </div>
-                <div className="rounded-md border border-border bg-background/50 p-3">
+                <div className="pt-2 sm:pl-4 sm:pt-0">
                   <p className="text-muted-foreground">Graded / Released</p>
                   <p className="mt-1 font-display text-xl font-semibold tabular-nums">
                     {analytics?.overview.gradedAttempts ?? 0} /{" "}
                     {analytics?.overview.publishedResults ?? 0}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">Official scorecards</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Official scorecards</p>
                 </div>
-                <div className="rounded-md border border-border bg-background/50 p-3">
+                <div className="pt-2 sm:pl-4 sm:pt-0">
                   <p className="text-muted-foreground">Published Pass Rate</p>
                   <p className="mt-1 font-display text-xl font-semibold tabular-nums">
                     {analytics && analytics.overview.publishedResults > 0
                       ? `${analytics.overview.overallPassRate}%`
                       : "N/A"}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {analytics && analytics.overview.publishedResults > 0
                       ? `Mean ${analytics.overview.overallMeanPercentage}%`
                       : "Awaiting release"}
                   </p>
                 </div>
-                <div className="rounded-md border border-border bg-background/50 p-3">
+                <div className="pt-2 sm:pl-4 sm:pt-0">
                   <p className="text-muted-foreground">Integrity Strikes</p>
                   <p className="mt-1 font-display text-xl font-semibold tabular-nums">
                     {analytics?.overview.totalStrikeEvents ?? 0}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     of {analytics?.overview.totalIntegrityEvents ?? 0} logged events
                   </p>
                 </div>
               </div>
 
               {analytics && analytics.overview.finalizedAttempts > 0 && (
-                <div className="space-y-1.5 pt-1">
+                <div className="space-y-1.5 border-t border-border pt-3">
                   <div className="flex items-center justify-between text-xs">
                     <span className="text-muted-foreground">Evaluation &amp; Grading Completion</span>
                     <span className="font-mono font-medium">
@@ -345,8 +331,8 @@ export function AdminDashboardPage() {
                 </CardTitle>
                 <CardDescription>Live probe from internal diagnostic service.</CardDescription>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs">
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+              <CardContent className="divide-y divide-border text-xs">
+                <div className="flex items-center justify-between py-2.5 first:pt-0">
                   <span className="text-muted-foreground">PostgreSQL Probe</span>
                   <div className="flex items-center gap-2">
                     {health.database.latencyMs !== null && (
@@ -359,7 +345,7 @@ export function AdminDashboardPage() {
                     </Badge>
                   </div>
                 </div>
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                <div className="flex items-center justify-between py-2.5">
                   <span className="flex items-center gap-1.5 text-muted-foreground">
                     <Lock className="h-3.5 w-3.5" />
                     Default Strike Policy
@@ -369,7 +355,7 @@ export function AdminDashboardPage() {
                     {health.defaultPolicy.dedupWindowSeconds}s dedup
                   </span>
                 </div>
-                <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                <div className="flex items-center justify-between py-2.5 last:pb-0">
                   <span className="flex items-center gap-1.5 text-muted-foreground">
                     <ShieldAlert className="h-3.5 w-3.5" />
                     Malware Screening
@@ -410,11 +396,11 @@ export function AdminDashboardPage() {
                         <p className="truncate text-xs font-medium text-foreground">
                           {formatAuditActionLabel(event.action)}
                         </p>
-                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                        <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
                           {event.action} · {event.entityType}
                         </p>
                       </div>
-                      <Badge variant="outline" className="shrink-0 text-[10px]">
+                      <Badge variant="outline" className="shrink-0 text-xs">
                         {event.actorRole ?? "SYSTEM"}
                       </Badge>
                     </li>

@@ -160,14 +160,14 @@ export function AdminAuditLogsPage() {
                       <p className="font-medium text-foreground">
                         {formatAuditActionLabel(log.action)}
                       </p>
-                      <p className="font-mono text-[11px] text-muted-foreground">{log.action}</p>
+                      <p className="font-mono text-xs text-muted-foreground">{log.action}</p>
                     </TableCell>
                     {showActorCol && (
                       <TableCell>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <Badge variant="outline">{log.actorRole ?? "SYSTEM"}</Badge>
                           {log.actorId && (
-                            <span className="font-mono text-[11px] text-muted-foreground">
+                            <span className="font-mono text-xs text-muted-foreground">
                               {log.actorId.slice(0, 8)}
                             </span>
                           )}
@@ -178,7 +178,7 @@ export function AdminAuditLogsPage() {
                       <TableCell className="text-xs text-muted-foreground">
                         <span className="font-medium text-foreground">{log.entityType}</span>
                         {log.entityId ? (
-                          <span className="ml-1 font-mono text-[11px]">
+                          <span className="ml-1 font-mono text-xs">
                             ({log.entityId.slice(0, 8)}...)
                           </span>
                         ) : null}
