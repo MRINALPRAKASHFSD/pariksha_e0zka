@@ -12,9 +12,9 @@ import {
   FileUp,
   GripVertical,
   Lock,
+  PenLine,
   Plus,
   Send,
-  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -53,7 +53,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ContextualOnboarding } from "@/components/ContextualOnboarding";
 import { ExamGradingWorkspace } from "@/components/ExamGradingWorkspace";
 import { ExamAnalyticsPanel } from "@/components/ExamAnalyticsPanel";
 
@@ -573,8 +572,11 @@ export function TeacherExamEditorPage() {
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b pb-3">
+      {/* Section Switcher */}
+      <nav
+        aria-label="Examination studio sections"
+        className="flex flex-wrap gap-2 border-b border-border pb-3"
+      >
         {(
           [
             ["questions", `Question Builder (${exam.questions.length})`],
@@ -589,6 +591,7 @@ export function TeacherExamEditorPage() {
         ).map(([key, label]) => (
           <Button
             key={key}
+            aria-pressed={tab === key}
             variant={tab === key ? "default" : "outline"}
             size="sm"
             onClick={() => setTab(key)}
@@ -596,7 +599,7 @@ export function TeacherExamEditorPage() {
             {label}
           </Button>
         ))}
-      </div>
+      </nav>
 
       {tab === "settings" && (
         <Card>
@@ -687,7 +690,7 @@ export function TeacherExamEditorPage() {
                   id="edit-desc"
                   rows={2}
                   disabled={!isEditable}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                 />
@@ -699,7 +702,7 @@ export function TeacherExamEditorPage() {
                   id="edit-inst"
                   rows={3}
                   disabled={!isEditable}
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm"
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                 />
@@ -825,29 +828,6 @@ export function TeacherExamEditorPage() {
 
         return (
           <div className="space-y-5">
-            {isEditable && (
-              <ContextualOnboarding
-                guideId="teacher-exams"
-                badgeLabel="Authoring Studio"
-                title="Structured Examination Authoring Workflow"
-                description="Draft multi-type questions with live candidate preview, verify marks allocation, or import CSV/JSON batches before submitting for institutional approval."
-                steps={[
-                  {
-                    title: "Draft or Import Questions",
-                    detail: "Combine objective auto-graded items and subjective rubric questions.",
-                  },
-                  {
-                    title: "Inspect Live Candidate Preview",
-                    detail: "Verify typography, option clarity, and negative-mark notices side by side.",
-                  },
-                  {
-                    title: "Submit for Approval",
-                    detail: "Once submitted, versions lock immutably so active examinees receive identical snapshots.",
-                  },
-                ]}
-              />
-            )}
-
             {/* Studio Status, Marks Allocation & Validation Strip */}
             <Card>
               <CardContent className="flex flex-col justify-between gap-3 pt-4 md:flex-row md:items-center">
@@ -950,29 +930,31 @@ export function TeacherExamEditorPage() {
                           <button
                             key={q.id}
                             type="button"
+                            aria-current={selected ? "true" : undefined}
                             onClick={() => {
                               setFocusedQuestionId(q.id);
                               if (isEditable) {
                                 handleLoadQuestionForEdit(q);
                               }
                             }}
-                            className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${
+                            className={`flex w-full cursor-pointer items-start justify-between gap-2 rounded-md border px-2.5 py-2 text-left text-xs transition-colors ${
                               selected
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border bg-background/60 hover:bg-muted/50"
                             }`}
                           >
-                            <span className="min-w-0">
-                              <span className="font-mono font-semibold text-primary">
+                            <span className="min-w-0 leading-snug">
+                              <span className="font-mono font-semibold text-primary tabular-nums">
                                 Q{q.orderIndex}
                                 {q.isRequired ? "*" : ""}
                               </span>{" "}
-                              <span className="truncate font-medium">
-                                {q.prompt.slice(0, 28)}
-                                {q.prompt.length > 28 ? "..." : ""}
+                              <span className="font-medium">
+                                {q.prompt.length > 34
+                                  ? `${q.prompt.slice(0, 34).trimEnd()}…`
+                                  : q.prompt}
                               </span>
                             </span>
-                            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+                            <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                               +{q.marks}m
                             </span>
                           </button>
@@ -992,7 +974,7 @@ export function TeacherExamEditorPage() {
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle className="flex items-center gap-2 text-base">
-                      <Sparkles className="h-4 w-4 text-primary" />
+                      <PenLine className="h-4 w-4 text-primary" />
                       {editingQuestionId ? "Edit Question" : "Add Question"}
                     </CardTitle>
                     <CardDescription>
@@ -1010,7 +992,7 @@ export function TeacherExamEditorPage() {
                           <Label htmlFor="q-type">Question Type</Label>
                           <select
                             id="q-type"
-                            className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
+                            className="h-9 w-full rounded-md border border-input bg-card px-3 text-base md:text-sm"
                             value={qType}
                             onChange={(e) => {
                               const next = e.target.value as QuestionType;
@@ -1056,7 +1038,7 @@ export function TeacherExamEditorPage() {
                           <textarea
                             id="q-prompt"
                             rows={3}
-                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm"
                             value={qPrompt}
                             onChange={(e) => setQPrompt(e.target.value)}
                             placeholder="Enter question statement..."
@@ -1195,7 +1177,7 @@ export function TeacherExamEditorPage() {
                           <textarea
                             id="q-explanation"
                             rows={2}
-                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-sm"
+                            className="w-full rounded-md border border-input bg-card px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm"
                             value={qExplanation}
                             onChange={(e) => setQExplanation(e.target.value)}
                             placeholder="Hidden from students during examination"
@@ -1241,7 +1223,6 @@ export function TeacherExamEditorPage() {
                       <Card
                         key={q.id}
                         draggable={isEditable}
-                        onClick={() => setFocusedQuestionId(q.id)}
                         onDragStart={() => setDraggedQuestionId(q.id)}
                         onDragOver={(e) => e.preventDefault()}
                         onDrop={() => {
@@ -1263,9 +1244,14 @@ export function TeacherExamEditorPage() {
                               {isEditable && (
                                 <GripVertical className="h-4 w-4 cursor-grab text-muted-foreground" />
                               )}
-                              <Badge variant="outline" className="font-mono">
+                              <button
+                                type="button"
+                                onClick={() => setFocusedQuestionId(q.id)}
+                                className="inline-flex items-center rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs font-semibold text-foreground transition-colors hover:border-primary/50 hover:text-primary"
+                                aria-label={`Q${q.orderIndex} — Focus in candidate preview`}
+                              >
                                 Q{q.orderIndex}
-                              </Badge>
+                              </button>
                               <Badge variant="default">{formatQuestionTypeLabel(q.type)}</Badge>
                               <Badge variant="outline" className="font-mono">
                                 +{q.marks}m
@@ -1369,7 +1355,7 @@ export function TeacherExamEditorPage() {
                           <Eye className="h-4 w-4 text-primary" />
                           Candidate Focus Preview
                         </CardTitle>
-                        <Badge variant="outline" className="text-[10px]">
+                        <Badge variant="outline" className="text-xs">
                           Student View
                         </Badge>
                       </div>
@@ -1424,7 +1410,7 @@ export function TeacherExamEditorPage() {
                               <div className="min-h-24 rounded-md border border-input bg-background/70 p-2.5 text-xs text-muted-foreground">
                                 Candidate subjective response area (autosaves directly to server)...
                               </div>
-                              <div className="flex justify-between font-mono text-[10px] text-muted-foreground">
+                              <div className="flex justify-between font-mono text-xs text-muted-foreground tabular-nums">
                                 <span>0 words</span>
                                 <span>0 characters</span>
                               </div>
@@ -1532,7 +1518,7 @@ export function TeacherExamEditorPage() {
               <textarea
                 id="import-textarea"
                 rows={8}
-                className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+                className="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-base placeholder:text-muted-foreground md:text-xs"
                 value={importContent}
                 onChange={(e) => {
                   setImportContent(e.target.value);
@@ -1657,7 +1643,7 @@ export function TeacherExamEditorPage() {
                   <textarea
                     disabled
                     rows={q.type === QuestionType.SUBJECTIVE_LONG ? 5 : 2}
-                    className="w-full rounded-md border bg-muted/30 p-2 text-xs"
+                    className="w-full rounded-md border bg-muted/30 p-2 text-base placeholder:text-muted-foreground md:text-xs"
                     placeholder="Candidate response box (read-only preview)"
                   />
                 )}
@@ -1828,7 +1814,7 @@ export function TeacherExamEditorPage() {
                   <textarea
                     id="teacher-review-reason"
                     rows={3}
-                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-base placeholder:text-muted-foreground md:text-sm"
                     placeholder="Document verified classroom or technical observation for admin review..."
                     value={reviewReason}
                     onChange={(e) => setReviewReason(e.target.value)}

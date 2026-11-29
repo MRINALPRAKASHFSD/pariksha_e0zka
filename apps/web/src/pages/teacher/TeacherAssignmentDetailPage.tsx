@@ -328,7 +328,7 @@ export function TeacherAssignmentDetailPage() {
                       <td className="px-4 py-3">
                         <p className="font-medium">{sub.student.fullName}</p>
                         <p className="text-xs text-muted-foreground">{sub.student.email}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           Submitted {new Date(sub.submittedAt).toLocaleString()}
                         </p>
                       </td>

@@ -4,13 +4,10 @@ import {
   ArrowRight,
   BookOpen,
   CalendarClock,
-  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   FilePlus2,
   FileText,
-  KeyRound,
-  Users,
 } from "lucide-react";
 import type {
   CourseSummaryDto,
@@ -151,21 +148,6 @@ export function TeacherDashboardPage() {
                 <ArrowRight className="h-4 w-4" />
               </Link>
             </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/teacher/calendar">
-                <CalendarDays className="h-4 w-4" />
-                Calendar
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/teacher/courses">My Courses</Link>
-            </Button>
-            <Button asChild variant="outline" size="sm">
-              <Link to="/settings/security">
-                <KeyRound className="h-4 w-4" />
-                Security
-              </Link>
-            </Button>
           </>
         }
       />
@@ -173,20 +155,13 @@ export function TeacherDashboardPage() {
       {error && <Alert variant="destructive">{error}</Alert>}
 
       {/* Teaching & Grading Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard
           label="Assigned Courses"
           icon={BookOpen}
           loading={loading}
           value={data?.counts.assignedCourses ?? 0}
-          detail="Active assigned terms"
-        />
-        <MetricCard
-          label="Enrolled Students"
-          icon={Users}
-          loading={loading}
-          value={data?.counts.totalEnrolledStudents ?? 0}
-          detail="Across active courses"
+          detail={`${data?.counts.totalEnrolledStudents ?? 0} enrolled across courses`}
         />
         <MetricCard
           label="Published Assignments"
@@ -235,18 +210,18 @@ export function TeacherDashboardPage() {
               {loading ? (
                 <Skeleton className="h-28 w-full" />
               ) : evaluationQueue.length === 0 && (data?.counts.awaitingGrading ?? 0) === 0 ? (
-                <div className="flex items-center gap-2.5 rounded-md border border-border bg-muted/30 px-3.5 py-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
                   <span>
                     All subjective examination evaluations and coursework submissions are up to date.
                   </span>
                 </div>
               ) : (
-                <>
+                <ul className="divide-y divide-border text-xs">
                   {evaluationQueue.map((task) => (
-                    <div
+                    <li
                       key={task.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background/60 p-3 text-xs"
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                     >
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2">
@@ -260,22 +235,22 @@ export function TeacherDashboardPage() {
                       <Button asChild size="sm" variant="outline">
                         <Link to={task.href}>{task.cta}</Link>
                       </Button>
-                    </div>
+                    </li>
                   ))}
                   {(data?.counts.awaitingGrading ?? 0) > 0 && (
-                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-background/60 p-3 text-xs">
-                      <div className="space-y-0.5">
+                    <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <div className="space-y-1">
                         <Badge variant="champagne">Coursework Grading</Badge>
-                        <p className="pt-1 font-semibold text-foreground">
+                        <p className="font-semibold text-foreground">
                           {data?.counts.awaitingGrading} student assignment submission(s) awaiting score &amp; feedback
                         </p>
                       </div>
                       <Button asChild size="sm" variant="outline">
                         <Link to="/teacher/assignments">Grade Submissions</Link>
                       </Button>
-                    </div>
+                    </li>
                   )}
-                </>
+                </ul>
               )}
             </CardContent>
           </Card>
@@ -439,27 +414,32 @@ export function TeacherDashboardPage() {
                 </Button>
               </div>
             </CardHeader>
-            <CardContent className="space-y-2.5 text-xs">
+            <CardContent className="text-xs">
               {coursesList.length === 0 ? (
                 <p className="text-muted-foreground">
                   Assigned courses appear here once provisioned by administration.
                 </p>
               ) : (
-                coursesList.map((course) => (
-                  <Link
-                    key={course.id}
-                    to={`/teacher/courses/${course.id}`}
-                    className="flex items-center justify-between rounded-md border border-border p-2.5 transition-colors hover:bg-muted/45"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-mono font-semibold text-primary">{course.code}</p>
-                      <p className="truncate font-medium text-foreground">{course.title}</p>
-                    </div>
-                    <Badge variant="outline" className="shrink-0 font-mono">
-                      {course.activeEnrollmentCount} enrolled
-                    </Badge>
-                  </Link>
-                ))
+                <ul className="divide-y divide-border">
+                  {coursesList.map((course) => (
+                    <li key={course.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <Link
+                        to={`/teacher/courses/${course.id}`}
+                        className="group flex items-center justify-between gap-3 rounded-sm transition-colors hover:text-primary"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono font-semibold text-primary">{course.code}</p>
+                          <p className="truncate font-medium text-foreground group-hover:text-primary">
+                            {course.title}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                          {course.activeEnrollmentCount} enrolled
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               )}
             </CardContent>
           </Card>
@@ -487,11 +467,11 @@ export function TeacherDashboardPage() {
                         >
                           {item.courseCode} · {item.title}
                         </Link>
-                        <p className="font-mono text-[11px] text-muted-foreground">
+                        <p className="font-mono text-xs text-muted-foreground">
                           Due {new Date(item.dueAt).toLocaleDateString()}
                         </p>
                       </div>
-                      <Badge variant="outline" className="text-[10px]">
+                      <Badge variant="outline" className="shrink-0">
                         {item.submissionCount} submitted
                       </Badge>
                     </li>
