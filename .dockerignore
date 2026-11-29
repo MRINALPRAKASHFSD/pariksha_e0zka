@@ -24,3 +24,10 @@ apps/api/tests
 apps/web/tests
 apps/web/e2e
 .agents
+.codex
+.github/agents
+.github/hooks
+.github/skills
+.impeccable
+PRODUCT.md
+DESIGN.md

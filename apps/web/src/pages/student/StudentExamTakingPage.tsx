@@ -51,6 +51,7 @@ import {
   formatQuestionTypeLabel,
   getAttemptStatusBadgeVariant,
 } from "@/lib/examUi";
+import { ParikshaLogo } from "@/components/ParikshaLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -1065,7 +1066,13 @@ export function StudentExamTakingPage() {
       <div className="mx-auto max-w-3xl space-y-6 py-8">
         <Card>
           <CardHeader className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/70 pb-3">
+              <ParikshaLogo variant="compact" size="sm" />
+              <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Official Examination Receipt
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               <Badge variant="outline">{attempt.courseCode}</Badge>
               <Badge variant={getAttemptStatusBadgeVariant(attempt.status)}>
                 {attempt.status}
@@ -1083,7 +1090,7 @@ export function StudentExamTakingPage() {
               {isAutoSubmittedViolation ? (
                 <ShieldAlert className="h-6 w-6 text-destructive" />
               ) : (
-                <CheckCircle2 className="h-6 w-6 text-emerald-600" />
+                <CheckCircle2 className="h-6 w-6 text-success" />
               )}
               Examination Finalized
             </CardTitle>
@@ -1096,8 +1103,8 @@ export function StudentExamTakingPage() {
               <div
                 className={`rounded-md border p-3 text-sm ${
                   isAutoSubmittedViolation
-                    ? "border-destructive/40 bg-destructive/10 text-destructive"
-                    : "border-emerald-500/30 bg-emerald-500/5 text-foreground"
+                    ? "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
+                    : "border-success-border bg-success-subtle text-success-foreground"
                 }`}
               >
                 {formatFinalizationReasonSummary(receipt.reason, strikeThreshold)}
@@ -1185,25 +1192,28 @@ export function StudentExamTakingPage() {
       {/* Sticky Top Exam Header */}
       <div className="sticky top-0 z-20 rounded-lg border bg-card p-3 shadow-sm md:p-4">
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-center">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline">{attempt.courseCode}</Badge>
-              <Badge variant="outline">Attempt #{attempt.attemptNumber}</Badge>
-              {attempt.status === "PAUSED" && (
-                <Badge variant="warning">PAUSED · RECOVERY REQUIRED</Badge>
-              )}
-              {attempt.allowUnproctoredDev && (
-                <Badge variant="warning">Development-Only Unproctored Mode</Badge>
-              )}
+          <div className="flex items-start gap-3">
+            <ParikshaLogo variant="monogram" size="sm" decorative className="mt-0.5 hidden sm:inline-flex" />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline">{attempt.courseCode}</Badge>
+                <Badge variant="outline">Attempt #{attempt.attemptNumber}</Badge>
+                {attempt.status === "PAUSED" && (
+                  <Badge variant="warning">PAUSED · RECOVERY REQUIRED</Badge>
+                )}
+                {attempt.allowUnproctoredDev && (
+                  <Badge variant="warning">Development-Only Unproctored Mode</Badge>
+                )}
+              </div>
+              <h1 className="text-lg font-semibold leading-tight">{attempt.examTitle}</h1>
             </div>
-            <h1 className="text-lg font-semibold leading-tight">{attempt.examTitle}</h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
             {/* Network & Autosave Indicator */}
-            <div className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs">
+            <div className="flex items-center gap-2 rounded-md border border-border bg-background/60 px-2.5 py-1.5 text-xs">
               {isOnline ? (
-                <Wifi className="h-3.5 w-3.5 text-emerald-600" />
+                <Wifi className="h-3.5 w-3.5 text-success" />
               ) : (
                 <WifiOff className="h-3.5 w-3.5 text-destructive" />
               )}
@@ -1233,12 +1243,12 @@ export function StudentExamTakingPage() {
 
             {/* Authoritative Server Countdown */}
             <div
-              className={`flex items-center gap-2 rounded-md border px-3 py-1.5 font-mono text-base font-semibold ${
+              className={`flex items-center gap-2 rounded-md border px-3 py-1.5 font-mono text-base font-semibold tabular-nums ${
                 remainingSeconds <= 60
-                  ? "border-destructive/50 bg-destructive/10 text-destructive"
+                  ? "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground"
                   : remainingSeconds <= 300
-                    ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
-                    : "border-border bg-muted/30"
+                    ? "border-warning-border bg-warning-subtle text-warning-foreground"
+                    : "border-border bg-muted/45 text-foreground"
               }`}
               aria-label="Time remaining"
             >
@@ -1247,6 +1257,8 @@ export function StudentExamTakingPage() {
             </div>
 
             <Button
+              variant="outline"
+              size="sm"
               disabled={interactionBlocked}
               onClick={() => void handleOpenSubmitConfirmation()}
             >
@@ -1257,59 +1269,61 @@ export function StudentExamTakingPage() {
         </div>
 
         {/* Proctoring Status & Authoritative Telemetry Bar */}
-        <div
-          className={`mt-2.5 flex flex-wrap items-center gap-2 rounded border px-3 py-1.5 text-xs ${
-            violationCount > 0 || telemetryError
-              ? "border-destructive/40 bg-destructive/5 text-foreground"
-              : "bg-muted/40 text-muted-foreground"
-          }`}
-        >
-          <ShieldAlert
-            className={`h-3.5 w-3.5 shrink-0 ${
-              violationCount > 0 || telemetryError ? "text-destructive" : "text-amber-600"
+        {(!attempt.allowUnproctoredDev || violationCount > 0 || telemetryError || autosaveError) && (
+          <div
+            className={`mt-2.5 flex flex-wrap items-center gap-2 rounded border px-3 py-1.5 text-xs ${
+              violationCount > 0 || telemetryError
+                ? "border-destructive/40 bg-destructive/5 text-foreground"
+                : "bg-muted/40 text-muted-foreground"
             }`}
-          />
-          <span>{attempt.preflight.bannerLabel}</span>
+          >
+            <ShieldAlert
+              className={`h-3.5 w-3.5 shrink-0 ${
+                violationCount > 0 || telemetryError ? "text-destructive" : "text-warning"
+              }`}
+            />
+            <span>{attempt.preflight.bannerLabel}</span>
 
-          {!attempt.allowUnproctoredDev && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <Badge
-                variant={
-                  telemetryError
-                    ? "warning"
-                    : violationCount > 0
-                      ? "destructive"
-                      : "outline"
-                }
-                aria-live="polite"
-              >
-                {telemetryError
-                  ? `Strikes: ${violationCount} / ${strikeThreshold} (Sync Pending)`
-                  : `Strikes: ${violationCount} / ${strikeThreshold}`}
-              </Badge>
-              {attempt.policy.requireWebcam && (
-                <Badge variant={media.state.cameraActive ? "success" : "destructive"}>
-                  <Camera className="mr-1 h-3 w-3" />
-                  {media.state.cameraActive ? "Cam Live" : "Cam Off"}
+            {!attempt.allowUnproctoredDev && (
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <Badge
+                  variant={
+                    telemetryError
+                      ? "warning"
+                      : violationCount > 0
+                        ? "destructive"
+                        : "outline"
+                  }
+                  aria-live="polite"
+                >
+                  {telemetryError
+                    ? `Strikes: ${violationCount} / ${strikeThreshold} (Sync Pending)`
+                    : `Strikes: ${violationCount} / ${strikeThreshold}`}
                 </Badge>
-              )}
-              {attempt.policy.requireScreenShare && (
-                <Badge variant={media.state.screenShareActive ? "success" : "destructive"}>
-                  <Monitor className="mr-1 h-3 w-3" />
-                  {media.state.screenShareActive ? "Screen Shared" : "Screen Stopped"}
-                </Badge>
-              )}
-              {attempt.policy.requireFullscreen && (
-                <Badge variant={media.state.fullscreenActive ? "success" : "destructive"}>
-                  <Maximize2 className="mr-1 h-3 w-3" />
-                  {media.state.fullscreenActive ? "Fullscreen Active" : "Fullscreen Exited"}
-                </Badge>
-              )}
-            </div>
-          )}
+                {attempt.policy.requireWebcam && (
+                  <Badge variant={media.state.cameraActive ? "success" : "destructive"}>
+                    <Camera className="mr-1 h-3 w-3" />
+                    {media.state.cameraActive ? "Cam Live" : "Cam Off"}
+                  </Badge>
+                )}
+                {attempt.policy.requireScreenShare && (
+                  <Badge variant={media.state.screenShareActive ? "success" : "destructive"}>
+                    <Monitor className="mr-1 h-3 w-3" />
+                    {media.state.screenShareActive ? "Screen Shared" : "Screen Stopped"}
+                  </Badge>
+                )}
+                {attempt.policy.requireFullscreen && (
+                  <Badge variant={media.state.fullscreenActive ? "success" : "destructive"}>
+                    <Maximize2 className="mr-1 h-3 w-3" />
+                    {media.state.fullscreenActive ? "Fullscreen Active" : "Fullscreen Exited"}
+                  </Badge>
+                )}
+              </div>
+            )}
 
-          {autosaveError && <span className="text-destructive">{autosaveError}</span>}
-        </div>
+            {autosaveError && <span className="text-destructive">{autosaveError}</span>}
+          </div>
+        )}
 
         {telemetryError && (
           <div
@@ -1330,7 +1344,7 @@ export function StudentExamTakingPage() {
         )}
 
         {lockdownNotice && (
-          <div className="mt-2 rounded border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200">
+          <div className="mt-2 rounded border border-warning-border bg-warning-subtle px-3 py-1.5 text-xs text-warning-foreground">
             {lockdownNotice}
           </div>
         )}
@@ -1338,10 +1352,10 @@ export function StudentExamTakingPage() {
 
       {/* Main Split Workspace */}
       <div className="grid gap-4 lg:grid-cols-12">
-        {/* Left Rail: Question Navigation Palette + Local Webcam Monitor */}
-        <div className="lg:col-span-4 xl:col-span-3 space-y-4 h-fit">
+        {/* Question Navigation Palette + Local Webcam Monitor */}
+        <div className="order-2 h-fit space-y-4 lg:order-1 lg:col-span-4 xl:col-span-3">
           {!attempt.allowUnproctoredDev && attempt.policy.requireWebcam && media.state.cameraStream && (
-            <div className="overflow-hidden rounded-lg border bg-card shadow-sm">
+            <div className="overflow-hidden rounded-lg border bg-card">
               <video
                 ref={webcamThumbRef}
                 autoPlay
@@ -1350,7 +1364,7 @@ export function StudentExamTakingPage() {
                 aria-label="Active webcam proctoring preview"
                 className="aspect-video w-full object-cover"
               />
-              <div className="px-2.5 py-1.5 text-[11px] text-muted-foreground text-center border-t">
+              <div className="border-t px-2.5 py-1.5 text-center text-xs text-muted-foreground">
                 Local preview · Not uploaded
               </div>
             </div>
@@ -1359,7 +1373,7 @@ export function StudentExamTakingPage() {
           <Card>
             <CardHeader className="pb-3">
               <CardTitle className="text-base">Question Palette</CardTitle>
-              <CardDescription className="text-xs">
+              <CardDescription className="text-xs tabular-nums">
                 {summary.answered} answered · {summary.unanswered} remaining · {summary.marked} marked
               </CardDescription>
             </CardHeader>
@@ -1376,39 +1390,48 @@ export function StudentExamTakingPage() {
                       key={q.id}
                       type="button"
                       disabled={interactionBlocked}
-                      aria-label={`Jump to question ${idx + 1}`}
+                      aria-label={`Jump to question ${idx + 1}${q.isRequired ? " (Required)" : ""}`}
+                      aria-current={isCurrent ? "true" : undefined}
                       onClick={() => setCurrentIndex(idx)}
-                      className={`relative flex h-10 items-center justify-center rounded-md border text-sm font-medium transition-colors disabled:opacity-50 ${
+                      className={`relative flex h-10 cursor-pointer items-center justify-center rounded-md border font-mono text-sm font-medium tabular-nums transition-colors disabled:opacity-50 ${
                         isCurrent
-                          ? "border-primary bg-primary text-primary-foreground"
+                          ? "border-primary bg-primary text-primary-foreground ring-2 ring-primary/35"
                           : marked
-                            ? "border-amber-500/60 bg-amber-500/15 text-amber-800 dark:text-amber-300"
+                            ? "border-champagne-border bg-champagne text-champagne-foreground"
                             : answered
-                              ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-800 dark:text-emerald-300"
+                              ? "border-success-border bg-success-subtle text-success-foreground"
                               : "border-border bg-background hover:bg-muted"
                       }`}
                     >
                       {idx + 1}
                       {q.isRequired && (
-                        <span className="absolute right-1 top-0.5 text-[10px] font-bold">*</span>
+                        <span aria-hidden="true" className="absolute right-1 top-0.5 text-xs font-bold">
+                          *
+                        </span>
                       )}
                     </button>
                   );
                 })}
               </div>
 
-              <div className="space-y-1 text-xs text-muted-foreground border-t pt-3">
+              <div className="space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
                 <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded border border-emerald-500/50 bg-emerald-500/15" />
+                  <span className="h-3 w-3 rounded border border-success-border bg-success-subtle" />
                   Answered
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded border border-amber-500/60 bg-amber-500/15" />
+                  <span className="h-3 w-3 rounded border border-champagne-border bg-champagne" />
                   Marked for Review
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="h-3 w-3 rounded border border-border bg-background" />
-                  Unanswered (* Required)
+                  Unanswered
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="inline-flex h-3 w-3 items-center justify-center font-mono text-xs font-bold text-foreground">
+                    *
+                  </span>
+                  Required question
                 </div>
               </div>
             </CardContent>
@@ -1416,7 +1439,7 @@ export function StudentExamTakingPage() {
         </div>
 
         {/* Active Question Canvas */}
-        <div className="lg:col-span-8 xl:col-span-9">
+        <div className="order-1 lg:order-2 lg:col-span-8 xl:col-span-9">
           {currentQuestion ? (
             <Card>
               <CardHeader className="border-b pb-4">
@@ -1439,7 +1462,7 @@ export function StudentExamTakingPage() {
                     type="button"
                     size="sm"
                     disabled={interactionBlocked}
-                    variant={currentAnswer?.markedForReview ? "default" : "outline"}
+                    variant={currentAnswer?.markedForReview ? "champagne" : "outline"}
                     onClick={() => handleToggleMarkForReview(currentQuestion.id)}
                   >
                     <Bookmark className="h-3.5 w-3.5" />
@@ -1450,7 +1473,7 @@ export function StudentExamTakingPage() {
 
               <CardContent className="space-y-6 pt-6">
                 <div
-                  className={`text-base font-medium leading-relaxed whitespace-pre-wrap ${
+                  className={`max-w-[72ch] text-[16px] md:text-[17px] font-medium leading-[1.65] whitespace-pre-wrap break-words ${
                     isProctoredActive && attempt.policy.restrictTextSelection ? "select-none" : ""
                   }`}
                 >
@@ -1497,14 +1520,14 @@ export function StudentExamTakingPage() {
                       aria-label={`Answer for question ${currentIndex + 1}`}
                       rows={currentQuestion.type === QuestionType.SUBJECTIVE_LONG ? 10 : 4}
                       disabled={interactionBlocked}
-                      className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-sm leading-relaxed disabled:opacity-60"
+                      className="w-full rounded-md border border-input bg-background px-3 py-2.5 text-base leading-relaxed placeholder:text-muted-foreground disabled:opacity-60 md:text-sm"
                       placeholder="Write your response here. Your answer autosaves directly to the server..."
                       value={currentAnswer?.textAnswer ?? ""}
                       onChange={(e) =>
                         handleTextAnswerChange(currentQuestion.id, e.target.value)
                       }
                     />
-                    <div className="flex justify-between text-xs text-muted-foreground">
+                    <div className="flex justify-between font-mono text-xs text-muted-foreground tabular-nums">
                       <span>
                         {(currentAnswer?.textAnswer ?? "").trim()
                           ? `${(currentAnswer?.textAnswer ?? "").trim().split(/\s+/).length} words`
@@ -1577,23 +1600,23 @@ export function StudentExamTakingPage() {
           </DialogHeader>
 
           <div className="space-y-4 text-sm">
-            <div className="grid grid-cols-3 gap-2 rounded-md border bg-muted/30 p-3 text-center">
+            <div className="grid grid-cols-3 gap-2 rounded-md border bg-muted/30 p-3 text-center tabular-nums">
               <div>
-                <div className="text-lg font-semibold text-emerald-600">{summary.answered}</div>
+                <div className="font-mono text-lg font-semibold text-success">{summary.answered}</div>
                 <div className="text-xs text-muted-foreground">Answered</div>
               </div>
               <div>
-                <div className="text-lg font-semibold text-amber-600">{summary.marked}</div>
+                <div className="font-mono text-lg font-semibold text-warning">{summary.marked}</div>
                 <div className="text-xs text-muted-foreground">Marked</div>
               </div>
               <div>
-                <div className="text-lg font-semibold">{summary.unanswered}</div>
+                <div className="font-mono text-lg font-semibold">{summary.unanswered}</div>
                 <div className="text-xs text-muted-foreground">Unanswered</div>
               </div>
             </div>
 
             {summary.unansweredRequired > 0 && (
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200">
+              <div className="flex items-start gap-2 rounded-md border border-warning-border bg-warning-subtle p-3 text-xs text-warning-foreground">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <span>
                   {summary.unansweredRequired} required question(s) are still unanswered.
@@ -1631,8 +1654,8 @@ export function StudentExamTakingPage() {
             <p className="text-xs font-bold uppercase tracking-wider text-destructive">
               INTEGRITY WARNING — STRIKE {warningModal?.strike} OF {warningModal?.threshold}
             </p>
-            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
-              <AlertTriangle className="h-5 w-5" />
+            <DialogTitle className="flex items-center gap-2 text-warning-foreground">
+              <AlertTriangle className="h-5 w-5 text-warning" />
               Proctoring Integrity Warning (Strike {warningModal?.strike} of {warningModal?.threshold})
             </DialogTitle>
             <DialogDescription>
@@ -1689,8 +1712,8 @@ export function StudentExamTakingPage() {
                 INTEGRITY WARNING — STRIKE {violationCount} OF {strikeThreshold}
               </p>
             )}
-            <DialogTitle className="flex items-center gap-2 text-amber-700 dark:text-amber-300">
-              <PauseCircle className="h-5 w-5 shrink-0" />
+            <DialogTitle className="flex items-center gap-2 text-warning-foreground">
+              <PauseCircle className="h-5 w-5 shrink-0 text-warning" />
               {attempt.status === "PAUSED"
                 ? observedRecoveryEvent === "FULLSCREEN_EXIT" ||
                   (!media.state.fullscreenActive &&
@@ -1786,7 +1809,7 @@ export function StudentExamTakingPage() {
                     )}
                   </div>
                   {media.state.windowMaximizedOnly && !media.state.fullscreenActive && (
-                    <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                    <p className="text-xs text-warning-foreground">
                       Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen.
                     </p>
                   )}

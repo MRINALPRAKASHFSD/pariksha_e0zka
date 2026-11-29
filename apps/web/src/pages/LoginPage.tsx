@@ -92,31 +92,29 @@ export function LoginPage() {
   };
 
   return (
-    <div className="mx-auto grid max-w-4xl gap-8 py-6 lg:grid-cols-12 lg:items-center lg:py-12">
-      <div className="hidden space-y-5 lg:col-span-6 lg:block">
-        <ParikshaLogo size="lg" />
+    <div className="mx-auto grid max-w-4xl gap-10 py-6 lg:grid-cols-12 lg:items-center lg:py-12">
+      <div className="hidden space-y-6 lg:col-span-6 lg:block">
+        <ParikshaLogo variant="full" size="lg" />
         <div className="space-y-2">
           <h1 className="text-2xl font-semibold tracking-tight text-foreground">
             Institutional Portal Access
           </h1>
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Sign in with your university-provisioned email and password to enter the Administrator,
-            Faculty, or Candidate workspace.
+          <p className="max-w-[46ch] text-sm leading-relaxed text-muted-foreground">
+            Use your university-provisioned email and password to access Administrator, Faculty, or
+            Candidate tools on Pariksha by EOZKA.
           </p>
         </div>
-        <div className="space-y-2.5 rounded-lg border bg-card p-4 text-xs text-muted-foreground">
-          <div className="flex items-start gap-2">
+        <div className="divide-y divide-border border-y border-border text-xs text-muted-foreground">
+          <div className="flex items-start gap-2.5 py-3">
             <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <span>
-              Sessions are stored via <strong className="text-foreground">HttpOnly</strong> cookies
-              and protected with per-session CSRF tokens.
+              Sessions rely on <strong className="text-foreground">HttpOnly</strong> cookies bound
+              to per-session HMAC CSRF protection.
             </span>
           </div>
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-2.5 py-3">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-            <span>
-              Passwords are never cached in browser localStorage or sessionStorage.
-            </span>
+            <span>Credentials and exam secrets are never stored in localStorage or sessionStorage.</span>
           </div>
         </div>
         <p className="text-xs text-muted-foreground">
@@ -129,15 +127,15 @@ export function LoginPage() {
         </p>
       </div>
 
-      <div className="lg:col-span-6">
+      <div className="space-y-4 lg:col-span-6">
         <Card className="mx-auto max-w-md">
           <CardHeader className="space-y-2">
             <div className="lg:hidden">
-              <ParikshaLogo size="md" />
+              <ParikshaLogo variant="compact" size="md" />
             </div>
             <CardTitle className="text-xl">Sign in to Pariksha</CardTitle>
             <CardDescription>
-              Authenticate with your institutional credentials. Sessions use secure HttpOnly cookies.
+              Enter your institutional credentials to begin your authenticated session.
             </CardDescription>
           </CardHeader>
 
@@ -212,6 +210,13 @@ export function LoginPage() {
             </form>
           </CardContent>
         </Card>
+        <p className="mx-auto max-w-md text-center text-xs text-muted-foreground lg:hidden">
+          Accounts are provisioned by administrators. Review{" "}
+          <Link to="/security" className="font-medium text-primary underline underline-offset-4">
+            proctoring &amp; browser limits
+          </Link>
+          .
+        </p>
       </div>
     </div>
   );

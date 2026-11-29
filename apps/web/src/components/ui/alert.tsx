@@ -10,11 +10,11 @@ interface AlertProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 const VARIANT_CLASSES: Record<AlertVariant, string> = {
-  info: "border-info-border border-l-info bg-info-subtle text-info-foreground",
-  success: "border-success-border border-l-success bg-success-subtle text-success-foreground",
-  warning: "border-warning-border border-l-warning bg-warning-subtle text-warning-foreground",
+  info: "border-info-border bg-info-subtle text-info-foreground",
+  success: "border-success-border bg-success-subtle text-success-foreground",
+  warning: "border-warning-border bg-warning-subtle text-warning-foreground",
   destructive:
-    "border-destructive-border border-l-destructive bg-destructive-subtle text-destructive-subtle-foreground",
+    "border-destructive-border bg-destructive-subtle text-destructive-subtle-foreground",
 };
 
 export function Alert({
@@ -38,7 +38,7 @@ export function Alert({
     <div
       role={role ?? (variant === "destructive" || variant === "warning" ? "alert" : "status")}
       className={cn(
-        "flex items-start gap-2.5 rounded-md border border-l-[3px] px-3.5 py-2.5 text-sm",
+        "flex items-start gap-2.5 rounded-md border px-3.5 py-2.5 text-sm",
         VARIANT_CLASSES[variant],
         className,
       )}

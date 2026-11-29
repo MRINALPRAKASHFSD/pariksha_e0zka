@@ -6,6 +6,7 @@ import "@fontsource-variable/jetbrains-mono";
 import "@fontsource/noto-sans-devanagari/devanagari-400.css";
 import "@fontsource/noto-sans-devanagari/devanagari-500.css";
 import "@fontsource/noto-sans-devanagari/devanagari-600.css";
+import "@fontsource/noto-sans-devanagari/devanagari-700.css";
 import App from "./App";
 import "./index.css";
 

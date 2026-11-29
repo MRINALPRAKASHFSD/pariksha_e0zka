@@ -206,16 +206,18 @@ export function StudentExamPreflightPage() {
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{context.courseCode}</Badge>
-            <Badge variant="outline">Policy v{context.policyVersion}</Badge>
+            <span className="font-mono text-xs font-semibold text-primary">
+              {context.courseCode}
+            </span>
+            <span className="text-xs text-muted-foreground">· Policy v{context.policyVersion} ·</span>
             <Badge variant={context.allowUnproctoredDev ? "warning" : "success"}>
               {context.allowUnproctoredDev ? "Dev Unproctored" : "Proctored Assessment"}
             </Badge>
           </div>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">
+          <h1 className="mt-2 font-display text-2xl font-semibold tracking-tight">
             Pre-Examination System &amp; Integrity Check
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="mt-1 text-sm text-muted-foreground tabular-nums">
             {context.examTitle} · {context.durationMinutes} min · {context.totalMarks} marks
           </p>
         </div>
@@ -267,9 +269,9 @@ export function StudentExamPreflightPage() {
       )}
 
       {eligibility && eligibility.canRetake && (
-        <Card className="border-emerald-500/40 bg-emerald-500/5">
+        <Card className="border-success-border bg-success-subtle/60">
           <CardContent className="flex items-start gap-3 pt-4 text-xs">
-            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-success" />
             <div>
               <p className="font-semibold text-foreground">
                 Authorized Repeat Attempt — Starting Attempt #{eligibility.attemptsUsed + 1}
@@ -283,76 +285,90 @@ export function StudentExamPreflightPage() {
       )}
 
       {/* Guided 7-Step Readiness Bar */}
-      <Card>
-        <CardContent className="pt-4">
-          <ol
-            aria-label="Preflight checklist steps"
-            className="grid gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7"
+      <ol
+        aria-label="Preflight checklist steps"
+        className="grid gap-2 text-xs sm:grid-cols-4 lg:grid-cols-7"
+      >
+        {[
+          { step: 1, label: "Instructions", done: true },
+          { step: 2, label: "Camera", done: cameraReady },
+          { step: 3, label: "Screen Share", done: screenReady },
+          { step: 4, label: "Fullscreen", done: fullscreenReady },
+          { step: 5, label: "Network", done: connectivityOk },
+          { step: 6, label: "Consent", done: consentAccepted },
+          { step: 7, label: "Launch", done: allChecksSatisfied },
+        ].map((item) => (
+          <li
+            key={item.step}
+            className={`flex items-center gap-2 rounded-md border px-2.5 py-2 ${
+              item.done
+                ? "border-success-border bg-success-subtle text-success-foreground"
+                : "border-border bg-card text-muted-foreground"
+            }`}
           >
-            {[
-              { step: 1, label: "Instructions", done: true },
-              { step: 2, label: "Camera", done: cameraReady },
-              { step: 3, label: "Screen Share", done: screenReady },
-              { step: 4, label: "Fullscreen", done: fullscreenReady },
-              { step: 5, label: "Network", done: connectivityOk },
-              { step: 6, label: "Consent", done: consentAccepted },
-              { step: 7, label: "Launch", done: allChecksSatisfied },
-            ].map((item) => (
-              <li
-                key={item.step}
-                className={`flex items-center gap-2 rounded-md border px-2.5 py-2 ${
-                  item.done
-                    ? "border-emerald-600/30 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-                    : "border-border bg-muted/20 text-muted-foreground"
-                }`}
-              >
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border bg-background text-[11px] font-semibold">
-                  {item.step}
-                </span>
-                <span className="truncate font-medium">{item.label}</span>
-              </li>
-            ))}
-          </ol>
-        </CardContent>
-      </Card>
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-background font-mono text-xs font-semibold tabular-nums">
+              {item.step}
+            </span>
+            <span className="truncate font-medium">{item.label}</span>
+          </li>
+        ))}
+      </ol>
 
       {/* Policy Summary */}
       <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-lg">
-            <ShieldCheck className="h-5 w-5 text-primary" />
+        <CardHeader className="pb-3">
+          <CardTitle className="flex items-center gap-2 text-base">
+            <ShieldCheck className="h-4 w-4 text-primary" />
             Required Proctoring &amp; Integrity Rules
           </CardTitle>
           <CardDescription>
             Server-authoritative enforcement rules active for this attempt.
           </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-3 text-sm">
-          <div className="flex flex-wrap gap-2">
-            <Badge variant={policy.requireWebcam ? "default" : "outline"}>
-              Camera: {policy.requireWebcam ? "Required" : "Optional"}
-            </Badge>
-            <Badge variant={policy.requireScreenShare ? "default" : "outline"}>
-              Screen Share:{" "}
-              {policy.requireScreenShare
-                ? `Required (${policy.allowedScreenSurface})`
-                : "Optional"}
-            </Badge>
-            <Badge variant={policy.requireFullscreen ? "default" : "outline"}>
-              Fullscreen: {policy.requireFullscreen ? "Required" : "Optional"}
-            </Badge>
-            <Badge variant="destructive">
-              Auto-Submit Threshold: {policy.violationThreshold} strikes
-            </Badge>
-            <Badge variant="outline">
-              Media Interruptions: {policy.pauseOnMediaLoss ? "Attempt pauses for recovery" : "Recorded telemetry"}
-            </Badge>
-          </div>
+        <CardContent className="space-y-4 text-xs">
+          <dl className="grid gap-3 border-y border-border py-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <dt className="text-muted-foreground">Camera</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {policy.requireWebcam ? "Required (local)" : "Optional"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Screen Share</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {policy.requireScreenShare
+                  ? policy.allowedScreenSurface === "ANY"
+                    ? "Any screen or window"
+                    : `${policy.allowedScreenSurface.replace(/_/g, " ").toLowerCase()}`
+                  : "Optional"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Fullscreen</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {policy.requireFullscreen ? "Document lock required" : "Optional"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Strike Limit</dt>
+              <dd className="mt-0.5 font-medium text-foreground tabular-nums">
+                Auto-submit at {policy.violationThreshold} strikes
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">Media Loss</dt>
+              <dd className="mt-0.5 font-medium text-foreground">
+                {policy.pauseOnMediaLoss ? "Pauses for recovery" : "Logged as telemetry"}
+              </dd>
+            </div>
+          </dl>
 
           {context.instructions && (
-            <div className="rounded-md border bg-muted/40 p-3 text-xs">
+            <div className="space-y-1 text-xs">
               <p className="font-semibold text-foreground">Instructor Examination Instructions</p>
-              <p className="mt-1 whitespace-pre-wrap text-muted-foreground">{context.instructions}</p>
+              <p className="whitespace-pre-wrap leading-relaxed text-muted-foreground">
+                {context.instructions}
+              </p>
             </div>
           )}
         </CardContent>
@@ -369,9 +385,9 @@ export function StudentExamPreflightPage() {
                 Webcam Stream
               </span>
               {cameraReady ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
@@ -419,29 +435,49 @@ export function StudentExamPreflightPage() {
                 Screen Share
               </span>
               {screenReady ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
               {policy.requireScreenShare
-                ? `Active screen capture required (Surface policy: ${policy.allowedScreenSurface}).`
+                ? `Active screen capture required (${
+                    policy.allowedScreenSurface === "ANY"
+                      ? "Any screen or window"
+                      : policy.allowedScreenSurface.replace(/_/g, " ").toLowerCase()
+                  }).`
                 : "Not required for this exam configuration."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="rounded-md border bg-muted/40 p-3 text-xs space-y-1">
-              <p>
-                Status: <strong>{media.state.screenStatus}</strong>
-              </p>
-              <p>
-                Detected Surface: <strong>{media.state.displaySurface}</strong>
-              </p>
-              <p className="text-muted-foreground">
-                Note: macOS browsers may require enabling Screen Recording permission in System Settings if prompt fails.
-              </p>
-            </div>
+            <dl className="divide-y divide-border border-y border-border text-xs">
+              <div className="flex items-center justify-between gap-2 py-2">
+                <dt className="text-muted-foreground">Status</dt>
+                <dd className="font-medium text-foreground">
+                  {media.state.screenShareActive
+                    ? "Shared & active"
+                    : media.state.screenStatus === "UNKNOWN"
+                      ? "Not yet shared"
+                      : media.state.screenStatus === "DENIED"
+                        ? "Permission denied"
+                        : media.state.screenStatus === "UNAVAILABLE"
+                          ? "Unavailable in browser"
+                          : "Permission granted"}
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-2 py-2">
+                <dt className="text-muted-foreground">Detected Surface</dt>
+                <dd className="font-medium capitalize text-foreground">
+                  {media.state.displaySurface === "unknown"
+                    ? "Waiting for share prompt"
+                    : media.state.displaySurface}
+                </dd>
+              </div>
+            </dl>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              macOS browsers may require enabling Screen Recording permission in System Settings if sharing fails.
+            </p>
             {policy.requireScreenShare && (
               <Button
                 type="button"
@@ -464,9 +500,9 @@ export function StudentExamPreflightPage() {
                 Fullscreen &amp; Network
               </span>
               {fullscreenReady && connectivityOk ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <CheckCircle2 className="h-4 w-4 text-success" />
               ) : (
-                <XCircle className="h-4 w-4 text-amber-600" />
+                <XCircle className="h-4 w-4 text-warning" />
               )}
             </CardTitle>
             <CardDescription className="text-xs">
@@ -474,20 +510,20 @@ export function StudentExamPreflightPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="rounded-md border bg-muted/40 p-3 text-xs space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span>Fullscreen Active</span>
+            <div className="divide-y divide-border border-y border-border text-xs">
+              <div className="flex items-center justify-between py-2">
+                <span className="text-muted-foreground">Fullscreen Active</span>
                 <Badge variant={fullscreenReady ? "success" : "warning"}>
                   {media.state.fullscreenActive ? "ACTIVE" : policy.requireFullscreen ? "REQUIRED" : "OPTIONAL"}
                 </Badge>
               </div>
               {media.state.windowMaximizedOnly && policy.requireFullscreen && (
-                <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                <p className="py-2 text-xs text-warning-foreground">
                   Window fullscreen detected, but document fullscreen is required. Click Enter Fullscreen below.
                 </p>
               )}
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1">
+              <div className="flex items-center justify-between py-2">
+                <span className="flex items-center gap-1.5 text-muted-foreground">
                   <Wifi className="h-3.5 w-3.5" /> Server Link
                 </span>
                 <Badge variant={connectivityOk ? "success" : "destructive"}>
@@ -534,14 +570,14 @@ export function StudentExamPreflightPage() {
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="flex items-center gap-2 text-base">
-            <ShieldAlert className="h-4 w-4 text-amber-600" />
+            <ShieldAlert className="h-4 w-4 text-warning" />
             Privacy Commitment &amp; Browser Technical Scope
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 text-xs text-muted-foreground">
-          <p className="rounded-md border bg-muted/30 p-3 text-foreground">{context.privacyNotice}</p>
+          <p className="leading-relaxed text-foreground">{context.privacyNotice}</p>
 
-          <details className="rounded-md border bg-muted/20 px-3 py-2">
+          <details className="border-y border-border py-2.5">
             <summary className="cursor-pointer font-medium text-foreground">
               Browser Technical Scope &amp; Limitations ({context.browserLimitations.length})
             </summary>

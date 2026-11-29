@@ -32,6 +32,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
+import { SortableTableHead, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export function AdminUsersPage() {
   const { pushToast } = useToast();
@@ -44,6 +46,10 @@ export function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState<UserRole | "ALL">("ALL");
   const [statusFilter, setStatusFilter] = useState<UserStatus | "ALL">("ALL");
   const [page, setPage] = useState(1);
+  const [sortBy, setSortBy] = useState<"fullName" | "role" | "sessions">("fullName");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [showSessionsCol, setShowSessionsCol] = useState(true);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
 
   // Create Dialog State
   const [createOpen, setCreateOpen] = useState(false);
@@ -322,38 +328,153 @@ export function AdminUsersPage() {
 
       {/* User Table */}
       <Card>
+        <DataTableToolbar
+          summary={
+            usersData
+              ? `${usersData.items.length} of ${usersData.total} account(s)`
+              : "Loading accounts..."
+          }
+          selectedCount={selectedIds.size}
+          onClearSelection={() => setSelectedIds(new Set())}
+          filterChips={[
+            ...(search.trim()
+              ? [{ key: "q", label: `Search: ${search.trim()}`, onRemove: () => setSearch("") }]
+              : []),
+            ...(roleFilter !== "ALL"
+              ? [{ key: "role", label: `Role: ${roleFilter}`, onRemove: () => setRoleFilter("ALL") }]
+              : []),
+            ...(statusFilter !== "ALL"
+              ? [
+                  {
+                    key: "status",
+                    label: `Status: ${statusFilter}`,
+                    onRemove: () => setStatusFilter("ALL"),
+                  },
+                ]
+              : []),
+          ]}
+          onClearAllFilters={() => {
+            setSearch("");
+            setRoleFilter("ALL");
+            setStatusFilter("ALL");
+            setPage(1);
+          }}
+          columns={[
+            {
+              id: "sessions",
+              label: "Active Sessions",
+              visible: showSessionsCol,
+              onToggle: () => setShowSessionsCol((p) => !p),
+            },
+          ]}
+        />
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b bg-muted/50 text-xs uppercase text-muted-foreground">
-                <tr>
-                  <th className="px-4 py-3 font-medium">User</th>
-                  <th className="px-4 py-3 font-medium">Role</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Sessions</th>
-                  <th className="px-4 py-3 font-medium text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y">
-                {loading ? (
-                  Array.from({ length: 4 }).map((_, idx) => (
-                    <tr key={idx}>
-                      <td className="px-4 py-3" colSpan={5}>
-                        <Skeleton className="h-8 w-full" />
-                      </td>
-                    </tr>
-                  ))
-                ) : usersData && usersData.items.length > 0 ? (
-                  usersData.items.map((item) => (
-                    <tr key={item.id} className="hover:bg-muted/30">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-foreground">{item.fullName}</p>
-                        <p className="text-xs text-muted-foreground">{item.email}</p>
-                      </td>
-                      <td className="px-4 py-3">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-10">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible users"
+                    checked={
+                      Boolean(usersData?.items.length) &&
+                      usersData!.items.every((u) => selectedIds.has(u.id))
+                    }
+                    onChange={(e) => {
+                      if (!usersData) return;
+                      if (e.target.checked) {
+                        setSelectedIds(new Set(usersData.items.map((u) => u.id)));
+                      } else {
+                        setSelectedIds(new Set());
+                      }
+                    }}
+                  />
+                </TableHead>
+                <SortableTableHead
+                  label="User"
+                  active={sortBy === "fullName"}
+                  direction={sortDir}
+                  onSort={() => {
+                    if (sortBy === "fullName") setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+                    else {
+                      setSortBy("fullName");
+                      setSortDir("asc");
+                    }
+                  }}
+                />
+                <SortableTableHead
+                  label="Role"
+                  active={sortBy === "role"}
+                  direction={sortDir}
+                  onSort={() => {
+                    if (sortBy === "role") setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+                    else {
+                      setSortBy("role");
+                      setSortDir("asc");
+                    }
+                  }}
+                />
+                <TableHead>Status</TableHead>
+                {showSessionsCol && (
+                  <SortableTableHead
+                    label="Sessions"
+                    active={sortBy === "sessions"}
+                    direction={sortDir}
+                    onSort={() => {
+                      if (sortBy === "sessions") setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+                      else {
+                        setSortBy("sessions");
+                        setSortDir("desc");
+                      }
+                    }}
+                  />
+                )}
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {loading ? (
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <TableRow key={idx}>
+                    <TableCell colSpan={showSessionsCol ? 6 : 5}>
+                      <Skeleton className="h-8 w-full" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              ) : usersData && usersData.items.length > 0 ? (
+                [...usersData.items]
+                  .sort((a, b) => {
+                    const mul = sortDir === "asc" ? 1 : -1;
+                    if (sortBy === "role") return a.role.localeCompare(b.role) * mul;
+                    if (sortBy === "sessions")
+                      return (a.activeSessionCount - b.activeSessionCount) * mul;
+                    return a.fullName.localeCompare(b.fullName) * mul;
+                  })
+                  .map((item) => (
+                    <TableRow key={item.id} selected={selectedIds.has(item.id)}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${item.fullName}`}
+                          checked={selectedIds.has(item.id)}
+                          onChange={(e) => {
+                            setSelectedIds((prev) => {
+                              const copy = new Set(prev);
+                              if (e.target.checked) copy.add(item.id);
+                              else copy.delete(item.id);
+                              return copy;
+                            });
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <p className="font-medium text-foreground break-words">{item.fullName}</p>
+                        <p className="text-xs text-muted-foreground break-all">{item.email}</p>
+                      </TableCell>
+                      <TableCell>
                         <Badge variant="default">{item.role}</Badge>
-                      </td>
-                      <td className="px-4 py-3">
+                      </TableCell>
+                      <TableCell>
                         <Badge
                           variant={
                             item.status === "ACTIVE"
@@ -365,9 +486,13 @@ export function AdminUsersPage() {
                         >
                           {item.status}
                         </Badge>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-xs">{item.activeSessionCount}</td>
-                      <td className="px-4 py-3">
+                      </TableCell>
+                      {showSessionsCol && (
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {item.activeSessionCount}
+                        </TableCell>
+                      )}
+                      <TableCell>
                         <div className="flex flex-wrap justify-end gap-1.5">
                           <Button
                             variant="outline"
@@ -418,19 +543,21 @@ export function AdminUsersPage() {
                             Reset PW
                           </Button>
                         </div>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ))
-                ) : (
-                  <tr>
-                    <td className="px-4 py-8 text-center text-muted-foreground" colSpan={5}>
-                      No users match the selected filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              ) : (
+                <TableRow>
+                  <TableCell
+                    className="py-8 text-center text-muted-foreground"
+                    colSpan={showSessionsCol ? 6 : 5}
+                  >
+                    No users match the selected filters.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
 
           {usersData && usersData.totalPages > 1 && (
             <div className="flex items-center justify-between border-t px-4 py-3 text-xs text-muted-foreground">

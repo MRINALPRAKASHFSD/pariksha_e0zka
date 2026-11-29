@@ -266,3 +266,22 @@ export function formatAuditActionLabel(action: string): string {
     .map((part) => (part ? `${part[0]!.toUpperCase()}${part.slice(1)}` : ""))
     .join(" ");
 }
+
+const SELECTION_POLICY_LABELS: Record<string, string> = {
+  LATEST_ATTEMPT: "Latest Attempt Policy",
+  HIGHEST_SCORE: "Highest Score Policy",
+  AVERAGE_SCORE: "Average Score Policy",
+  FIRST_ATTEMPT: "First Attempt Policy",
+};
+
+export function formatSelectionPolicyLabel(policy?: string | null): string {
+  if (!policy) return "Official Policy";
+  if (SELECTION_POLICY_LABELS[policy]) {
+    return SELECTION_POLICY_LABELS[policy];
+  }
+  return policy
+    .toLowerCase()
+    .split("_")
+    .map((part) => (part ? `${part[0]!.toUpperCase()}${part.slice(1)}` : ""))
+    .join(" ");
+}

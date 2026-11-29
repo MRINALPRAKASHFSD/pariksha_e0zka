@@ -1,24 +1,38 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
   BookOpen,
   CalendarClock,
   CheckCircle2,
+  ClipboardCheck,
+  FilePlus2,
   FileText,
-  KeyRound,
-  Users,
 } from "lucide-react";
-import type { TeacherCourseAnalyticsDto, TeacherDashboardStatsDto } from "@pariksha/shared";
+import type {
+  CourseSummaryDto,
+  ExamSummaryDto,
+  PaginatedResult,
+  TeacherCourseAnalyticsDto,
+  TeacherDashboardStatsDto,
+} from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
+import { getExamStatusBadgeVariant } from "@/lib/examUi";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { MetricCard } from "@/components/ui/metric-card";
+import { PageHeader } from "@/components/ui/page-header";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export function TeacherDashboardPage() {
   const [data, setData] = useState<TeacherDashboardStatsDto | null>(null);
   const [examAnalytics, setExamAnalytics] = useState<TeacherCourseAnalyticsDto | null>(null);
+  const [examsList, setExamsList] = useState<ExamSummaryDto[]>([]);
+  const [coursesList, setCoursesList] = useState<CourseSummaryDto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -27,13 +41,23 @@ export function TeacherDashboardPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const [res, analyticsRes] = await Promise.all([
+        const [res, analyticsRes, examsRes, coursesRes] = await Promise.all([
           apiRequest<TeacherDashboardStatsDto>("/teacher/dashboard"),
-          apiRequest<TeacherCourseAnalyticsDto>("/teacher/exams/analytics").catch(() => null),
+          apiRequest<TeacherCourseAnalyticsDto>("/teacher/exams/analytics", {
+            skipAuthRedirect: true,
+          }).catch(() => null),
+          apiRequest<PaginatedResult<ExamSummaryDto>>("/teacher/exams?page=1&pageSize=8", {
+            skipAuthRedirect: true,
+          }).catch(() => null),
+          apiRequest<PaginatedResult<CourseSummaryDto>>("/teacher/courses?page=1&pageSize=8", {
+            skipAuthRedirect: true,
+          }).catch(() => null),
         ]);
         if (active) {
           setData(res);
           setExamAnalytics(analyticsRes);
+          setExamsList(examsRes?.items ?? []);
+          setCoursesList(coursesRes?.items ?? []);
         }
       } catch (err) {
         if (active) {
@@ -49,253 +73,417 @@ export function TeacherDashboardPage() {
     };
   }, []);
 
+  const evaluationQueue = useMemo(() => {
+    const tasks: Array<{
+      id: string;
+      badge: string;
+      badgeVariant: "champagne" | "destructive" | "default";
+      title: string;
+      detail: string;
+      href: string;
+      cta: string;
+    }> = [];
+
+    for (const ex of examAnalytics?.exams ?? []) {
+      if (ex.pendingSubjectiveCount > 0) {
+        tasks.push({
+          id: `subj-${ex.examId}`,
+          badge: "Subjective Evaluation",
+          badgeVariant: "champagne",
+          title: `${ex.courseCode} · ${ex.title}`,
+          detail: `${ex.pendingSubjectiveCount} subjective answer(s) awaiting rubric evaluation across ${ex.finalizedAttemptsCount} finalized attempt(s).`,
+          href: `/teacher/exams/${ex.examId}`,
+          cta: "Evaluate Responses",
+        });
+      }
+    }
+
+    for (const ex of examsList) {
+      if (ex.status === "REJECTED") {
+        tasks.push({
+          id: `rej-${ex.id}`,
+          badge: "Returned by Admin",
+          badgeVariant: "destructive",
+          title: `${ex.courseCode} · ${ex.title}`,
+          detail: ex.rejectionReason ?? "Update draft instructions or questions and resubmit.",
+          href: `/teacher/exams/${ex.id}`,
+          cta: "Revise Draft",
+        });
+      } else if (ex.status === "DRAFT") {
+        tasks.push({
+          id: `draft-${ex.id}`,
+          badge: "Authoring Draft",
+          badgeVariant: "default",
+          title: `${ex.courseCode} · ${ex.title}`,
+          detail: `${ex.questionCount} question(s) · ${ex.totalMarks} marks configured. Submit when ready for approval.`,
+          href: `/teacher/exams/${ex.id}`,
+          cta: "Open Studio",
+        });
+      }
+    }
+
+    return tasks;
+  }, [examAnalytics?.exams, examsList]);
+
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Teacher Workspace</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {data
-              ? `${data.profile.fullName} (${data.profile.email}) · Assigned courses, assignments & grading.`
-              : "Manage your assigned courses, assignments, and submissions."}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button asChild size="sm">
-            <Link to="/teacher/assignments">
-              Manage Assignments
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/teacher/courses">My Courses</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm">
-            <Link to="/settings/security">
-              <KeyRound className="h-4 w-4" />
-              Security
-            </Link>
-          </Button>
-        </div>
+      <PageHeader
+        title="Teacher Workspace"
+        description={
+          data
+            ? `${data.profile.fullName} (${data.profile.email}) · Faculty evaluation queue, examination authoring, and coursework management.`
+            : "Manage your assigned courses, assessments, and student evaluations."
+        }
+        actions={
+          <>
+            <Button asChild size="sm">
+              <Link to="/teacher/exams">
+                <FilePlus2 className="h-4 w-4" />
+                Examination Studio
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link to="/teacher/assignments">
+                Manage Assignments
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      {error && <Alert variant="destructive">{error}</Alert>}
+
+      {/* Teaching & Grading Metrics */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <MetricCard
+          label="Assigned Courses"
+          icon={BookOpen}
+          loading={loading}
+          value={data?.counts.assignedCourses ?? 0}
+          detail={`${data?.counts.totalEnrolledStudents ?? 0} enrolled across courses`}
+        />
+        <MetricCard
+          label="Published Assignments"
+          icon={FileText}
+          loading={loading}
+          value={data?.counts.publishedAssignments ?? 0}
+          detail={`${data?.counts.pendingSubmissions ?? 0} awaiting student upload`}
+        />
+        <MetricCard
+          label="Coursework Queue"
+          icon={CalendarClock}
+          loading={loading}
+          value={data?.counts.awaitingGrading ?? 0}
+          detail="Submitted assignments to grade"
+        />
+        <MetricCard
+          label="Subjective Exam Queue"
+          icon={ClipboardCheck}
+          loading={loading}
+          value={examAnalytics?.pendingSubjectiveCount ?? 0}
+          detail={`${examAnalytics?.finalizedAttemptsCount ?? 0} finalized exam attempts`}
+        />
       </div>
 
-      {error && (
-        <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
-        </div>
-      )}
-
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Assigned Courses</CardTitle>
-            <BookOpen className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-7 w-12" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.counts.assignedCourses ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">Active assigned terms</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Enrolled Students</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-7 w-12" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.counts.totalEnrolledStudents ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">Across active courses</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Published Assignments</CardTitle>
-            <FileText className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-7 w-12" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.counts.publishedAssignments ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">Visible to students</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Submissions</CardTitle>
-            <CalendarClock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-7 w-12" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.counts.pendingSubmissions ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">Not yet submitted</p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Awaiting Grading</CardTitle>
-            <CheckCircle2 className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-7 w-12" />
-            ) : (
-              <p className="text-2xl font-semibold">{data?.counts.awaitingGrading ?? 0}</p>
-            )}
-            <p className="mt-1 text-xs text-muted-foreground">Submitted / late work</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Upcoming Assignment Deadlines</CardTitle>
-            <CardDescription>Published assignments with active due dates.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : data && data.upcomingDeadlines.length > 0 ? (
-              <ul className="divide-y text-sm">
-                {data.upcomingDeadlines.map((item) => (
-                  <li key={item.id} className="flex items-center justify-between py-2.5 gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/teacher/assignments/${item.id}`}
-                        className="font-medium text-primary hover:underline truncate block"
-                      >
-                        {item.courseCode} · {item.title}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        Due {new Date(item.dueAt).toLocaleString()}
-                      </p>
-                    </div>
-                    <Badge variant="outline">{item.submissionCount} submitted</Badge>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">No upcoming assignment deadlines.</p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Recent Student Submissions</CardTitle>
-            <CardDescription>Latest files submitted across your courses.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {loading ? (
-              <Skeleton className="h-24 w-full" />
-            ) : data && data.recentSubmissions.length > 0 ? (
-              <ul className="divide-y text-sm">
-                {data.recentSubmissions.map((sub) => (
-                  <li key={sub.id} className="flex items-center justify-between py-2.5 gap-3">
-                    <div className="min-w-0">
-                      <Link
-                        to={`/teacher/assignments/${sub.assignmentId}`}
-                        className="font-medium text-primary hover:underline truncate block"
-                      >
-                        {sub.studentName} — {sub.assignmentTitle}
-                      </Link>
-                      <p className="text-xs text-muted-foreground">
-                        {sub.courseCode} · {new Date(sub.submittedAt).toLocaleString()}
-                      </p>
-                    </div>
-                    <Badge variant={sub.status === "GRADED" ? "success" : "default"}>
-                      {sub.status}
-                    </Badge>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground">No student submissions received yet.</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {examAnalytics && examAnalytics.exams.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Course Examination Analytics &amp; Grading Queue</CardTitle>
-            <CardDescription>
-              {examAnalytics.publishedResultsCount > 0
-                ? `Published mean ${examAnalytics.overallMeanPercentage.toFixed(1)}% · Pass rate ${examAnalytics.overallPassRate.toFixed(1)}% across ${examAnalytics.publishedResultsCount} published result(s)`
-                : "Mean score: N/A · Pass rate: N/A (0 published results)"}{" "}
-              · {examAnalytics.finalizedAttemptsCount} finalized attempt(s) ·{" "}
-              {examAnalytics.gradedAttemptsCount} auto/partially graded ·{" "}
-              {examAnalytics.pendingSubjectiveCount} pending subjective
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead className="border-b text-xs text-muted-foreground">
-                  <tr>
-                    <th className="py-2 pr-3">Examination</th>
-                    <th className="py-2 pr-3">Course</th>
-                    <th className="py-2 pr-3">Finalized</th>
-                    <th className="py-2 pr-3">Graded</th>
-                    <th className="py-2 pr-3">Published</th>
-                    <th className="py-2 pr-3">Mean Score</th>
-                    <th className="py-2 pr-3">Pass Rate</th>
-                    <th className="py-2">Pending Subjective</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {examAnalytics.exams.map((ex) => (
-                    <tr key={ex.examId} className="border-b last:border-0">
-                      <td className="py-2.5 pr-3 font-medium">
-                        <Link
-                          to={`/teacher/exams/${ex.examId}`}
-                          className="text-primary hover:underline"
-                        >
-                          {ex.title}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 pr-3 text-xs text-muted-foreground">{ex.courseCode}</td>
-                      <td className="py-2.5 pr-3 tabular-nums">{ex.finalizedAttemptsCount}</td>
-                      <td className="py-2.5 pr-3 tabular-nums">{ex.gradedAttemptsCount}</td>
-                      <td className="py-2.5 pr-3 tabular-nums">{ex.publishedResultsCount}</td>
-                      <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
-                        {ex.publishedResultsCount > 0 ? `${ex.averagePercentage.toFixed(1)}%` : "N/A"}
-                      </td>
-                      <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
-                        {ex.publishedResultsCount > 0 ? `${ex.passRate.toFixed(1)}%` : "N/A"}
-                      </td>
-                      <td className="py-2.5">
-                        {ex.pendingSubjectiveCount > 0 ? (
-                          <Badge variant="warning">{ex.pendingSubjectiveCount} pending</Badge>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">0</span>
-                        )}
-                      </td>
-                    </tr>
+      {/* Faculty Workspace Split: Evaluation Queue + Exam Grading Matrix (8 cols) | Grading Progress & Courses (4 cols) */}
+      <div className="grid gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          {/* Priority Evaluation & Authoring Tasks */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle className="text-base">Priority Evaluation &amp; Authoring Queue</CardTitle>
+                  <CardDescription>
+                    Subjective examination responses, returned drafts, and ungraded coursework requiring instructor action.
+                  </CardDescription>
+                </div>
+                {(data?.counts.awaitingGrading ?? 0) > 0 && (
+                  <Badge variant="champagne">
+                    {data?.counts.awaitingGrading} Coursework Pending
+                  </Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-2.5">
+              {loading ? (
+                <Skeleton className="h-28 w-full" />
+              ) : evaluationQueue.length === 0 && (data?.counts.awaitingGrading ?? 0) === 0 ? (
+                <div className="flex items-center gap-2.5 text-xs text-muted-foreground">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
+                  <span>
+                    All subjective examination evaluations and coursework submissions are up to date.
+                  </span>
+                </div>
+              ) : (
+                <ul className="divide-y divide-border text-xs">
+                  {evaluationQueue.map((task) => (
+                    <li
+                      key={task.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Badge variant={task.badgeVariant}>{task.badge}</Badge>
+                          <span className="truncate font-semibold text-foreground">
+                            {task.title}
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground">{task.detail}</p>
+                      </div>
+                      <Button asChild size="sm" variant="outline">
+                        <Link to={task.href}>{task.cta}</Link>
+                      </Button>
+                    </li>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      )}
+                  {(data?.counts.awaitingGrading ?? 0) > 0 && (
+                    <li className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <div className="space-y-1">
+                        <Badge variant="champagne">Coursework Grading</Badge>
+                        <p className="font-semibold text-foreground">
+                          {data?.counts.awaitingGrading} student assignment submission(s) awaiting score &amp; feedback
+                        </p>
+                      </div>
+                      <Button asChild size="sm" variant="outline">
+                        <Link to="/teacher/assignments">Grade Submissions</Link>
+                      </Button>
+                    </li>
+                  )}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Course Examination Analytics & Grading Table */}
+          {examAnalytics && examAnalytics.exams.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">
+                  Course Examination Analytics &amp; Grading Progress
+                </CardTitle>
+                <CardDescription>
+                  {examAnalytics.publishedResultsCount > 0
+                    ? `Published mean ${examAnalytics.overallMeanPercentage.toFixed(1)}% · Pass rate ${examAnalytics.overallPassRate.toFixed(1)}% across ${examAnalytics.publishedResultsCount} published result(s)`
+                    : "Mean score: N/A · Pass rate: N/A (0 published results)"}{" "}
+                  · {examAnalytics.finalizedAttemptsCount} finalized attempt(s)
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="p-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Examination</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Finalized / Graded</TableHead>
+                      <TableHead>Pending Subj.</TableHead>
+                      <TableHead>Published</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {examAnalytics.exams.map((ex) => (
+                      <TableRow key={ex.examId}>
+                        <TableCell>
+                          <p className="font-medium text-foreground">{ex.title}</p>
+                          <p className="font-mono text-xs text-muted-foreground">{ex.courseCode}</p>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={getExamStatusBadgeVariant(ex.status)}>{ex.status}</Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {ex.finalizedAttemptsCount} / {ex.gradedAttemptsCount}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {ex.pendingSubjectiveCount > 0 ? (
+                            <Badge variant="champagne">{ex.pendingSubjectiveCount} pending</Badge>
+                          ) : (
+                            <span className="text-muted-foreground">0</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="font-mono text-xs tabular-nums">
+                          {ex.publishedResultsCount > 0 ? (
+                            <span className="text-success font-medium">
+                              {ex.publishedResultsCount} ({ex.averagePercentage.toFixed(1)}%)
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">Unpublished</span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button asChild size="sm" variant="outline">
+                            <Link to={`/teacher/exams/${ex.examId}`}>Open</Link>
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Recent Student Submissions */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Recent Student Submissions</CardTitle>
+              <CardDescription>Latest coursework files uploaded across your courses.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : data && data.recentSubmissions.length > 0 ? (
+                <ul className="divide-y divide-border text-sm">
+                  {data.recentSubmissions.map((sub) => (
+                    <li
+                      key={sub.id}
+                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          to={`/teacher/assignments/${sub.assignmentId}`}
+                          className="block truncate font-medium text-primary hover:underline"
+                        >
+                          {sub.studentName} — {sub.assignmentTitle}
+                        </Link>
+                        <p className="text-xs text-muted-foreground">
+                          {sub.courseCode} · {new Date(sub.submittedAt).toLocaleString()}
+                        </p>
+                      </div>
+                      <Badge variant={sub.status === "GRADED" ? "success" : "champagne"}>
+                        {sub.status}
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted-foreground">No student submissions received yet.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+
+        <div className="space-y-6 lg:col-span-4">
+          {/* Grading Progress Summary */}
+          {examAnalytics && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Grading &amp; Release Progress</CardTitle>
+                <CardDescription>Completion status across finalized attempts.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <div className="space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Evaluated Attempts</span>
+                    <span className="font-mono font-medium">
+                      {examAnalytics.gradedAttemptsCount} / {examAnalytics.finalizedAttemptsCount}
+                    </span>
+                  </div>
+                  <Progress
+                    label="Evaluated examination attempts"
+                    value={examAnalytics.gradedAttemptsCount}
+                    max={Math.max(1, examAnalytics.finalizedAttemptsCount)}
+                    tone="primary"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Published Scorecards</span>
+                    <span className="font-mono font-medium">
+                      {examAnalytics.publishedResultsCount} released
+                    </span>
+                  </div>
+                  <Progress
+                    label="Published examination scorecards"
+                    value={examAnalytics.publishedResultsCount}
+                    max={Math.max(1, examAnalytics.gradedAttemptsCount)}
+                    tone="success"
+                  />
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Assigned Courses Roster Summary */}
+          <Card>
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Assigned Courses</CardTitle>
+                <Button asChild variant="ghost" size="sm">
+                  <Link to="/teacher/courses">All</Link>
+                </Button>
+              </div>
+            </CardHeader>
+            <CardContent className="text-xs">
+              {coursesList.length === 0 ? (
+                <p className="text-muted-foreground">
+                  Assigned courses appear here once provisioned by administration.
+                </p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {coursesList.map((course) => (
+                    <li key={course.id} className="py-2.5 first:pt-0 last:pb-0">
+                      <Link
+                        to={`/teacher/courses/${course.id}`}
+                        className="group flex items-center justify-between gap-3 rounded-sm transition-colors hover:text-primary"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-mono font-semibold text-primary">{course.code}</p>
+                          <p className="truncate font-medium text-foreground group-hover:text-primary">
+                            {course.title}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                          {course.activeEnrollmentCount} enrolled
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Upcoming Assignment Deadlines */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Upcoming Assignment Deadlines</CardTitle>
+              <CardDescription>Published coursework with active due dates.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {loading ? (
+                <Skeleton className="h-24 w-full" />
+              ) : data && data.upcomingDeadlines.length > 0 ? (
+                <ul className="divide-y divide-border text-sm">
+                  {data.upcomingDeadlines.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                    >
+                      <div className="min-w-0">
+                        <Link
+                          to={`/teacher/assignments/${item.id}`}
+                          className="block truncate text-xs font-medium text-primary hover:underline"
+                        >
+                          {item.courseCode} · {item.title}
+                        </Link>
+                        <p className="font-mono text-xs text-muted-foreground">
+                          Due {new Date(item.dueAt).toLocaleDateString()}
+                        </p>
+                      </div>
+                      <Badge variant="outline" className="shrink-0">
+                        {item.submissionCount} submitted
+                      </Badge>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted-foreground">No upcoming assignment deadlines.</p>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
     </div>
   );
 }

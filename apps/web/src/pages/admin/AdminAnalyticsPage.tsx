@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { BarChart3, BookOpen, CheckCircle2, ShieldAlert, Users } from "lucide-react";
+import { BarChart3, BookOpen, CheckCircle2, Search, ShieldAlert, Users } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -12,16 +12,39 @@ import {
 } from "recharts";
 import type { AdminInstitutionalAnalyticsDto } from "@pariksha/shared";
 import { ApiClientError, apiRequest } from "@/lib/api";
+import { CHART_THEME } from "@/lib/chartTheme";
 import { getExamStatusBadgeVariant } from "@/lib/examUi";
+import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
+import { Input } from "@/components/ui/input";
+import { MetricCard } from "@/components/ui/metric-card";
+import { PageHeader } from "@/components/ui/page-header";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  SortableTableHead,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+
+type ExamPerfSortField = "title" | "attemptsCount" | "meanPercentage" | "passRate";
 
 export function AdminAnalyticsPage() {
   const [data, setData] = useState<AdminInstitutionalAnalyticsDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const [tableSearch, setTableSearch] = useState("");
+  const [sortField, setSortField] = useState<ExamPerfSortField>("attemptsCount");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+  const [showMeanCol, setShowMeanCol] = useState(true);
+  const [showPassCol, setShowPassCol] = useState(true);
 
   const loadAnalytics = useCallback(async () => {
     setLoading(true);
@@ -42,6 +65,31 @@ export function AdminAnalyticsPage() {
     void loadAnalytics();
   }, [loadAnalytics]);
 
+  const sortedPerformance = useMemo(() => {
+    const rows = data?.examPerformance ?? [];
+    const q = tableSearch.trim().toLowerCase();
+    const filtered = q
+      ? rows.filter(
+          (ex) =>
+            ex.title.toLowerCase().includes(q) || ex.courseCode.toLowerCase().includes(q),
+        )
+      : rows;
+    return [...filtered].sort((a, b) => {
+      const mul = sortDir === "asc" ? 1 : -1;
+      if (sortField === "title") return a.title.localeCompare(b.title) * mul;
+      return ((a[sortField] ?? 0) - (b[sortField] ?? 0)) * mul;
+    });
+  }, [data?.examPerformance, tableSearch, sortField, sortDir]);
+
+  const toggleSort = (field: ExamPerfSortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir("desc");
+    }
+  };
+
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl space-y-4">
@@ -54,8 +102,8 @@ export function AdminAnalyticsPage() {
 
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-4xl rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-        {error ?? "Institutional analytics unavailable."}
+      <div className="mx-auto max-w-4xl">
+        <Alert variant="destructive">{error ?? "Institutional analytics unavailable."}</Alert>
       </div>
     );
   }
@@ -64,68 +112,41 @@ export function AdminAnalyticsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Institutional Assessment &amp; Integrity Analytics
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Live aggregations computed from PostgreSQL courses, attempts, official results, and proctoring integrity telemetry.
-        </p>
-      </div>
+      <PageHeader
+        title="Institutional Assessment &amp; Integrity Analytics"
+        description="Live aggregations computed from PostgreSQL courses, attempts, official results, and proctoring integrity telemetry."
+      />
 
       {/* KPI Grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <BookOpen className="h-3.5 w-3.5" />
-              Active Courses / Exams
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {overview.activeCourses} / {overview.totalExams}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <Users className="h-3.5 w-3.5" />
-              Active Students / Attempts
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {overview.totalStudents} / {overview.totalAttempts}
-            </CardTitle>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-              Institutional Pass Rate (Published)
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {overview.publishedResults > 0
-                ? `${overview.overallPassRate}% (Mean ${overview.overallMeanPercentage}%)`
-                : "N/A"}
-            </CardTitle>
-            <p className="pt-1 text-xs text-muted-foreground">
-              {overview.publishedResults > 0
-                ? `${overview.publishedResults} published official result(s)`
-                : "Mean: N/A · 0 published results"}
-            </p>
-          </CardHeader>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5 text-xs">
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-600" />
-              Integrity Events / Strikes
-            </CardDescription>
-            <CardTitle className="text-2xl">
-              {overview.totalIntegrityEvents} / {overview.totalStrikeEvents}
-            </CardTitle>
-          </CardHeader>
-        </Card>
+        <MetricCard
+          label="Active Courses / Exams"
+          icon={BookOpen}
+          value={`${overview.activeCourses} / ${overview.totalExams}`}
+          detail="Active academic catalog"
+        />
+        <MetricCard
+          label="Active Students / Attempts"
+          icon={Users}
+          value={`${overview.totalStudents} / ${overview.totalAttempts}`}
+          detail={`${overview.finalizedAttempts} finalized attempts`}
+        />
+        <MetricCard
+          label="Published Pass Rate"
+          icon={CheckCircle2}
+          value={overview.publishedResults > 0 ? `${overview.overallPassRate}%` : "N/A"}
+          detail={
+            overview.publishedResults > 0
+              ? `Mean ${overview.overallMeanPercentage}% · ${overview.publishedResults} published result(s)`
+              : "Mean: N/A · 0 published results"
+          }
+        />
+        <MetricCard
+          label="Integrity Events / Strikes"
+          icon={ShieldAlert}
+          value={`${overview.totalIntegrityEvents} / ${overview.totalStrikeEvents}`}
+          detail="Logged telemetry vs counted strikes"
+        />
       </div>
 
       {/* Charts */}
@@ -133,7 +154,7 @@ export function AdminAnalyticsPage() {
         <Card className="lg:col-span-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <BarChart3 className="h-4 w-4" />
+              <BarChart3 className="h-4 w-4 text-primary" />
               Score Distribution (Published Results)
             </CardTitle>
             <CardDescription>
@@ -153,28 +174,27 @@ export function AdminAnalyticsPage() {
               <div className="h-64">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={data.scoreDistribution}>
-                    <CartesianGrid stroke="hsl(var(--border))" strokeDasharray="3 3" opacity={0.65} />
+                    <CartesianGrid {...CHART_THEME.grid} />
                     <XAxis
                       dataKey="bucket"
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
-                      tickLine={{ stroke: "hsl(var(--border))" }}
+                      tick={CHART_THEME.axis.tick}
+                      axisLine={CHART_THEME.axis.line}
+                      tickLine={CHART_THEME.axis.line}
                     />
                     <YAxis
                       allowDecimals={false}
-                      tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 12 }}
-                      axisLine={{ stroke: "hsl(var(--border))" }}
-                      tickLine={{ stroke: "hsl(var(--border))" }}
+                      tick={CHART_THEME.axis.tick}
+                      axisLine={CHART_THEME.axis.line}
+                      tickLine={CHART_THEME.axis.line}
                     />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "hsl(var(--card))",
-                        borderColor: "hsl(var(--border))",
-                        color: "hsl(var(--foreground))",
-                        borderRadius: "0.5rem",
-                      }}
+                    <Tooltip cursor={CHART_THEME.cursor} contentStyle={CHART_THEME.tooltip} />
+                    <Bar
+                      dataKey="count"
+                      name="Students"
+                      fill={CHART_THEME.series.primary}
+                      maxBarSize={48}
+                      radius={[4, 4, 0, 0]}
                     />
-                    <Bar dataKey="count" name="Students" fill="#2563eb" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
@@ -190,42 +210,52 @@ export function AdminAnalyticsPage() {
               {overview.gradedAttempts} · Published results: {overview.publishedResults}
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-5">
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Finalization Reasons
               </p>
-              <div className="flex flex-wrap gap-2">
-                {data.submissionBreakdown.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">No finalized attempts yet.</span>
-                ) : (
-                  data.submissionBreakdown.map((item) => (
-                    <Badge key={item.reason} variant="outline">
-                      {item.reason}: {item.count}
-                    </Badge>
-                  ))
-                )}
-              </div>
+              {data.submissionBreakdown.length === 0 ? (
+                <span className="text-xs text-muted-foreground">No finalized attempts yet.</span>
+              ) : (
+                <ul className="divide-y divide-border border-y border-border text-xs">
+                  {data.submissionBreakdown.map((item) => (
+                    <li key={item.reason} className="flex items-center justify-between py-2">
+                      <span className="font-medium capitalize text-foreground">
+                        {item.reason.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums text-foreground">
+                        {item.count}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase text-muted-foreground">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Integrity Telemetry by Type
               </p>
-              <div className="flex flex-wrap gap-2">
-                {data.integrityBreakdown.length === 0 ? (
-                  <span className="text-xs text-muted-foreground">No integrity events logged.</span>
-                ) : (
-                  data.integrityBreakdown.map((item) => (
-                    <Badge
-                      key={item.eventType}
-                      variant={item.strikeCount > 0 ? "destructive" : "outline"}
-                    >
-                      {item.eventType}: {item.totalCount} ({item.strikeCount} strikes)
-                    </Badge>
-                  ))
-                )}
-              </div>
+              {data.integrityBreakdown.length === 0 ? (
+                <span className="text-xs text-muted-foreground">No integrity events logged.</span>
+              ) : (
+                <ul className="divide-y divide-border border-y border-border text-xs">
+                  {data.integrityBreakdown.map((item) => (
+                    <li key={item.eventType} className="flex items-center justify-between gap-2 py-2">
+                      <span className="font-medium capitalize text-foreground">
+                        {item.eventType.replace(/_/g, " ").toLowerCase()}
+                      </span>
+                      <span className="flex items-center gap-2 font-mono tabular-nums">
+                        <span className="text-muted-foreground">{item.totalCount} total</span>
+                        {item.strikeCount > 0 && (
+                          <Badge variant="destructive">{item.strikeCount} strikes</Badge>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </CardContent>
         </Card>
@@ -233,50 +263,123 @@ export function AdminAnalyticsPage() {
 
       {/* Per-Exam Performance Table */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Examination Performance Summary</CardTitle>
+        <CardHeader className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <CardTitle className="text-lg">Examination Performance Summary</CardTitle>
+            <CardDescription>
+              Sortable per-examination participation, grading, and release summary.
+            </CardDescription>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              aria-label="Filter examination performance table"
+              placeholder="Filter exam or course..."
+              className="pl-8"
+              value={tableSearch}
+              onChange={(e) => setTableSearch(e.target.value)}
+            />
+          </div>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b text-xs text-muted-foreground">
-              <tr>
-                <th className="py-2 pr-3">Examination</th>
-                <th className="py-2 pr-3">Course</th>
-                <th className="py-2 pr-3">Status</th>
-                <th className="py-2 pr-3">Attempts / Finalized / Graded</th>
-                <th className="py-2 pr-3">Published</th>
-                <th className="py-2 pr-3">Mean Score</th>
-                <th className="py-2 pr-3">Pass Rate</th>
-                <th className="py-2">Manage</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.examPerformance.map((ex) => (
-                <tr key={ex.examId} className="border-b last:border-0">
-                  <td className="py-2.5 pr-3 font-medium">{ex.title}</td>
-                  <td className="py-2.5 pr-3 text-xs">{ex.courseCode}</td>
-                  <td className="py-2.5 pr-3">
+        <DataTableToolbar
+          summary={`${sortedPerformance.length} examination(s)`}
+          filterChips={
+            tableSearch.trim()
+              ? [
+                  {
+                    key: "q",
+                    label: `Search: ${tableSearch.trim()}`,
+                    onRemove: () => setTableSearch(""),
+                  },
+                ]
+              : []
+          }
+          columns={[
+            {
+              id: "mean",
+              label: "Mean Score",
+              visible: showMeanCol,
+              onToggle: () => setShowMeanCol((p) => !p),
+            },
+            {
+              id: "pass",
+              label: "Pass Rate",
+              visible: showPassCol,
+              onToggle: () => setShowPassCol((p) => !p),
+            },
+          ]}
+        />
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <SortableTableHead
+                  label="Examination"
+                  active={sortField === "title"}
+                  direction={sortDir}
+                  onSort={() => toggleSort("title")}
+                />
+                <TableHead>Course</TableHead>
+                <TableHead>Status</TableHead>
+                <SortableTableHead
+                  label="Attempts / Finalized / Graded"
+                  active={sortField === "attemptsCount"}
+                  direction={sortDir}
+                  onSort={() => toggleSort("attemptsCount")}
+                />
+                <TableHead>Published</TableHead>
+                {showMeanCol && (
+                  <SortableTableHead
+                    label="Mean Score"
+                    active={sortField === "meanPercentage"}
+                    direction={sortDir}
+                    onSort={() => toggleSort("meanPercentage")}
+                  />
+                )}
+                {showPassCol && (
+                  <SortableTableHead
+                    label="Pass Rate"
+                    active={sortField === "passRate"}
+                    direction={sortDir}
+                    onSort={() => toggleSort("passRate")}
+                  />
+                )}
+                <TableHead className="text-right">Manage</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {sortedPerformance.map((ex) => (
+                <TableRow key={ex.examId}>
+                  <TableCell className="font-medium">{ex.title}</TableCell>
+                  <TableCell className="font-mono text-xs">{ex.courseCode}</TableCell>
+                  <TableCell>
                     <Badge variant={getExamStatusBadgeVariant(ex.status)}>{ex.status}</Badge>
-                  </td>
-                  <td className="py-2.5 pr-3 text-xs tabular-nums">
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">
                     {ex.attemptsCount} / {ex.finalizedCount} / {ex.gradedCount}
-                  </td>
-                  <td className="py-2.5 pr-3 text-xs tabular-nums">{ex.publishedCount}</td>
-                  <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
-                    {ex.publishedCount > 0 ? `${ex.meanPercentage}%` : "N/A"}
-                  </td>
-                  <td className="py-2.5 pr-3 font-mono text-xs tabular-nums">
-                    {ex.publishedCount > 0 ? `${ex.passRate}%` : "N/A"}
-                  </td>
-                  <td className="py-2.5">
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums">
+                    {ex.publishedCount}
+                  </TableCell>
+                  {showMeanCol && (
+                    <TableCell className="font-mono text-xs tabular-nums">
+                      {ex.publishedCount > 0 ? `${ex.meanPercentage}%` : "N/A"}
+                    </TableCell>
+                  )}
+                  {showPassCol && (
+                    <TableCell className="font-mono text-xs tabular-nums">
+                      {ex.publishedCount > 0 ? `${ex.passRate}%` : "N/A"}
+                    </TableCell>
+                  )}
+                  <TableCell className="text-right">
                     <Button asChild size="sm" variant="outline">
                       <Link to={`/admin/exams/${ex.examId}`}>Open</Link>
                     </Button>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         </CardContent>
       </Card>
     </div>

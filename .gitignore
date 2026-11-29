@@ -47,3 +47,9 @@ apps/api/src/generated/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/settings.json
+
+# Local agent tooling (third-party CLIs and skill binaries — not application code)
+.codex/
+.github/agents/
+.github/hooks/
+.github/skills/

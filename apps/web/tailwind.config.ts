@@ -75,6 +75,12 @@ const config: Config = {
           foreground: "hsl(var(--champagne-foreground))",
           border: "hsl(var(--champagne-border))",
         },
+        brand: {
+          navy: "hsl(var(--brand-navy))",
+          "navy-ink": "hsl(var(--brand-navy-ink))",
+          gold: "hsl(var(--brand-gold))",
+          "gold-deep": "hsl(var(--brand-gold-deep))",
+        },
         success: {
           DEFAULT: "hsl(var(--success))",
           subtle: "hsl(var(--success-subtle))",

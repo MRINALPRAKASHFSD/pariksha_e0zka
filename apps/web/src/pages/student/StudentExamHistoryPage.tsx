@@ -20,6 +20,7 @@ import {
   getAttemptStatusBadgeVariant,
   getEligibilityBadgeVariant,
 } from "@/lib/examUi";
+import { ParikshaLogo } from "@/components/ParikshaLogo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -91,6 +92,7 @@ export function StudentExamHistoryPage() {
             </Link>
           </Button>
           <div className="flex flex-wrap items-center gap-2">
+            <ParikshaLogo variant="monogram" size="xs" decorative />
             <Badge variant="outline">{history.courseCode}</Badge>
             <Badge variant={getEligibilityBadgeVariant(eligibility.status)}>
               {formatEligibilityStatusLabel(eligibility.status, eligibility.canResume)}
@@ -132,7 +134,7 @@ export function StudentExamHistoryPage() {
             {eligibility.retakeRestrictionReason ? (
               <ShieldAlert className="h-4 w-4 text-destructive" />
             ) : (
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
+              <ShieldCheck className="h-4 w-4 text-success" />
             )}
             Authoritative Attempt &amp; Retake Status
           </CardTitle>
@@ -199,7 +201,7 @@ export function StudentExamHistoryPage() {
                         <div className="flex flex-wrap gap-1 pt-0.5">
                           <span className="text-xs text-muted-foreground">v{item.examVersion}</span>
                           {item.retakeAuthorized && (
-                            <Badge variant="outline" className="text-[10px]">
+                            <Badge variant="outline">
                               Admin Authorized
                             </Badge>
                           )}
@@ -230,7 +232,7 @@ export function StudentExamHistoryPage() {
                       <td className="py-3 pr-3 font-mono text-xs">
                         {item.receiptCode ? (
                           <span className="inline-flex items-center gap-1">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                            <CheckCircle2 className="h-3.5 w-3.5 text-success" />
                             {item.receiptCode}
                           </span>
                         ) : (
