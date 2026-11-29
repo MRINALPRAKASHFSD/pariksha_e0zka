@@ -22,15 +22,11 @@ export function MetricCard({
 }: MetricCardProps) {
   return (
     <Card className={cn("transition-colors", className)}>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          {label}
+      <CardHeader className="pb-2">
+        <CardTitle className="flex items-center justify-between gap-2 font-sans text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          <span className="truncate">{label}</span>
+          {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
         </CardTitle>
-        {Icon && (
-          <span className="flex h-7 w-7 items-center justify-center rounded-md border border-border/70 bg-muted/50 text-muted-foreground">
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
-        )}
       </CardHeader>
       <CardContent>
         {loading ? (
