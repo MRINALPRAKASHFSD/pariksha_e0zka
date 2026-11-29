@@ -536,3 +536,52 @@ When Phase 9 implementation begins, execute changes in six atomic, verifiable wo
 ### Workstream 6: Automated Token Audit & Full Verification Gate
 1. Run `node .agents/skills/design-system/scripts/validate-tokens.cjs -d apps/web/src` to confirm **zero** hardcoded hex colors remain in application components.
 2. Run `npm run typecheck`, `npm run lint`, `npm test` (`211/211` Vitest), `npm run build`, and `npm run test:e2e` (`12/12` Chromium and WebKit Playwright) plus visual inspection in both Light and Dark themes across `375px`, `768px`, `1024px`, and `1440px`.
+
+---
+
+## 10. Official Pariksha by EOZKA brand identity & light-first experience (`v1.1`)
+
+See [`docs/design-system/BRAND_GUIDELINES.md`](BRAND_GUIDELINES.md) for full asset usage, clear-space, and typography specifications.
+
+### 10.1 Brand lockups & UI color separation
+
+- **Product & Parent Attribution:** Product spelling is **`Pariksha`**, parent company is **`EOZKA`**, attribution lockup is **`Pariksha by EOZKA`**, and the corporate tagline **`Augmenting Sentient.`** is preserved verbatim in official horizontal and corporate lockups.
+- **Role of Corporate Brand Colors vs. Interactive UI Tokens:**
+  - Deep EOZKA Navy (`--brand-navy`, `#101E44` Light / Reversed `#F4F1EA` Dark) and Champagne Gold (`--brand-gold`, `#B88E32` Light / `#D8B460` Dark) anchor official logos, horizontal divider rules, and formal PDF/printed marksheet letterheads.
+  - Interactive UI buttons, active navigation indicators, links, focus rings, and data charts retain **Muted Emerald (`--primary`, `#1E5643` Light / `#56A88B` Dark)** over **Warm Ivory (`#F6F4EE`)** / **Obsidian Graphite (`#121615`)**.
+  - Light-mode body text never uses low-contrast champagne gold directly against Warm Ivory; amber/champagne text badges always resolve to `--champagne-foreground` (`#5C451D`).
+
+### 10.2 Default Light Mode architecture & FOUC prevention
+
+- **Explicit Light-First Default:** Both [`apps/web/src/components/ThemeProvider.tsx`](../../apps/web/src/components/ThemeProvider.tsx) and [`apps/web/public/theme-init.js`](../../apps/web/public/theme-init.js) initialize `themeMode` to **`"light"`** for first-time visitors and fall back safely to `"light"` when `pariksha.ui.preferences` is missing, malformed, or lacks a valid `themeMode`.
+- **OS Preference Override Behavior:** When no explicit preference is saved (default `"light"`), `prefers-color-scheme: dark` does **not** override Light Mode. Users retain full manual switching across `light`, `dark`, and `system` via the `AppearanceMenu` or `SecuritySettingsPage` outside active exams.
+- **CSP-Compliant Synchronous Pre-Paint Loader:** `apps/web/index.html` loads local `/theme-init.js` synchronously in `<head>` (compatible with strict `script-src 'self'` CSP policies) and updates `<meta name="theme-color">` (`#F6F4EE` light / `#121615` dark) cleanly before first paint, eliminating dark-to-light flashing without writing to `localStorage` on passive loads.
+
+### 10.3 Production brand assets (`apps/web/public/brand/`)
+
+| Asset | Role | Dimensions / ViewBox |
+| :--- | :--- | :--- |
+| `pariksha-logo-light.svg` | Full horizontal lockup (`PARIKSHA`, `eozka`, `Augmenting Sentient.`) for Light surfaces | Vector `1480x510` |
+| `pariksha-logo-dark.svg` | Reversed Ivory + luminous Gold full lockup for Dark surfaces | Vector `1480x510` |
+| `pariksha-logo-compact-light.svg` / `-dark.svg` | Horizontal lockup omitting sub-tagline for navbars and drawers | Vector `1480x470` |
+| `pariksha-logo-monochrome.svg` | Single-ink `#111827` lockup for print stylesheets & formal documents | Vector `1480x510` |
+| `pariksha-monogram.svg`, `-light.svg`, `-dark.svg`, `-monochrome.svg` | Standalone EOZKA infinity (`eo`) + mortarboard + open book monogram | Vector `552x470` |
+| `pariksha-monogram-compact.svg` | High-legibility Ivory badge icon for collapsed sidebar and small chrome (`<= 32px`) | Vector `640x640` |
+| `pariksha-monogram.png` | Cleaned, noise-trimmed transparent high-res raster monogram (`552x470`) | PNG `552x470` |
+| `eozka-logo.svg`, `-light.svg`, `-dark.svg` | Standalone parent **EOZKA** corporate wordmark (`Augmenting Sentient.`) | Vector `874x356` |
+| `favicon.svg`, `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png` | Cross-browser tab icons and iOS home screen touch icon (`180x180`) | SVG & PNG |
+
+- All SVG brand assets use true traced cubic Bézier `<path>` outlines with transparent backgrounds (`fill-rule="evenodd"`) rather than wrapped raster `<image>` tags.
+- Official printable PDF reports and student marksheets ([`apps/api/src/lib/pdfGenerator.ts`](../../apps/api/src/lib/pdfGenerator.ts)) draw the EOZKA vector monogram natively in PDF paths alongside embedded Latin + Devanagari fonts without external network fetches or historical record changes.
+
+---
+
+## 11. Impeccable design craft & Swiss-editorial refinement (`v1.2`)
+
+Complementing the system specification above, [`DESIGN.md`](../../DESIGN.md) and [`PRODUCT.md`](../../PRODUCT.md) serve as the root Impeccable design & product contracts governing layout craft, elevation discipline, typography measure, and runtime polish:
+
+- **Single-Elevation Discipline & Flat Lists:** Bordered `<Card>` surfaces no longer stack outer elevation shadows; nested sub-cards inside dashboards (`AdminDashboardPage`, `TeacherDashboardPage`, `StudentDashboardPage`), analytics (`AdminAnalyticsPage`), preflight (`StudentExamPreflightPage`), `StudentResultsPage`, `AcademicCalendarPage`, and `ContextualOnboarding` use `divide-y divide-border` rows, `dl` key-value lists, or subtle tonal bands.
+- **Uncluttered Headings & Iconography:** Public hero copy on `LandingOverviewPage` maintains a `max-w-[58ch]` reading measure without eyebrow kicker pills; `<MetricCard>` renders unboxed inline icons paired with `12px` labels; `<Alert>` uses full `1px` perimeter rules without `border-l-[3px]` stripe clashes.
+- **Microtypography, Contrast & Mobile Ergonomics:** UI body labels meet a `>= 12px` legibility floor (`text-xs` / `11px` uppercase column headers only), global `input::placeholder, textarea::placeholder` enforce `hsl(var(--muted-foreground))` (`opacity: 1`) for `>= 4.5:1` AA contrast, mobile controls scale cleanly (`text-base md:text-sm` preventing iOS focus zoom, `44px` drawer toggles, accessible dialog semantics), and `tabular-nums` prevents layout jitter across all timers and tables.
+- **Devanagari & Reduced-Motion Refinements:** Bold `@fontsource/noto-sans-devanagari/devanagari-700.css` supplements normal weight for Hindi/Sanskrit headings, `text-wrap: balance` / `pretty` guard heading orphans, and reduced-motion styles preserve `120ms` opacity/color state transitions while suppressing spatial translation.
+- **Focus Mode & Responsive Ordering:** `StudentExamTakingPage` orders the active question canvas ahead of the Question Palette on `< 1024px` screens (`order-1 lg:order-2`) while preserving all server timers, media streams, fullscreen listeners, and submission confirmation contracts.
