@@ -1,14 +1,15 @@
 <div align="center">
-  <img src="apps/web/public/favicon.svg" alt="Pariksha Logo" width="64" height="64" />
-  <h1>Pariksha</h1>
+  <img src="apps/web/public/brand/pariksha-monogram.svg" alt="Pariksha by EOZKA" width="72" height="72" />
+  <h1>Pariksha by EOZKA</h1>
   <p><strong>Institutional online examination, coursework, grading, and browser proctoring platform</strong></p>
+  <p><em>Augmenting Sentient.</em></p>
   <p>
     <a href="https://github.com/MRINALPRAKASHFSD/pariksha_e0zka/actions/workflows/ci.yml"><img src="https://github.com/MRINALPRAKASHFSD/pariksha_e0zka/actions/workflows/ci.yml/badge.svg" alt="CI Status" /></a>
     <img src="https://img.shields.io/badge/Node.js-22%2B-339933?logo=nodedotjs&logoColor=white" alt="Node.js 22+" />
     <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.8" />
     <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white" alt="PostgreSQL 16" />
-    <img src="https://img.shields.io/badge/Vitest-211%20passing-6E9F18?logo=vitest&logoColor=white" alt="Vitest 211 passing" />
-    <img src="https://img.shields.io/badge/Playwright-12%20passing%20%28WCAG%202.2%20AA%29-2EAD33?logo=playwright&logoColor=white" alt="Playwright E2E" />
+    <img src="https://img.shields.io/badge/Vitest-217%20passing-6E9F18?logo=vitest&logoColor=white" alt="Vitest 217 passing" />
+    <img src="https://img.shields.io/badge/Playwright-14%20passing%20%28WCAG%202.2%20AA%29-2EAD33?logo=playwright&logoColor=white" alt="Playwright 14 E2E" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-slate.svg" alt="MIT License" /></a>
   </p>
 </div>
@@ -22,6 +23,7 @@ Pariksha is a full-stack academic assessment and browser proctoring platform bui
 - [System architecture](#system-architecture)
 - [Capabilities by portal](#capabilities-by-portal)
 - [Technical highlights](#technical-highlights)
+- [Design system and brand](#design-system-and-brand)
 - [Monorepo layout](#monorepo-layout)
 - [Local development setup](#local-development-setup)
 - [Isolated HTTPS Docker staging](#isolated-https-docker-staging)
@@ -83,9 +85,26 @@ Instructors score `SUBJECTIVE_SHORT` and `SUBJECTIVE_LONG` responses in a gradin
 
 ### Design system, workspace tools, and accessibility
 
-The frontend uses a three-layer CSS token system documented in [docs/design-system/MASTER.md](docs/design-system/MASTER.md) with two independently tuned themes: Warm Ivory and Graphite for light mode, and Obsidian Graphite and Sage for dark mode. Four SIL Open Font License 1.1 typefaces (`Plus Jakarta Sans`, `Inter`, `JetBrains Mono`, and `Noto Sans Devanagari`) are bundled locally as subsetted `.woff2` files so candidate browsers make zero external font requests.
+The frontend uses a three-layer CSS token system documented in [docs/design-system/MASTER.md](docs/design-system/MASTER.md) with two independently tuned themes: Warm Ivory and Graphite for light mode, and Obsidian Graphite and Sage for dark mode. Light mode is the default for new users. Dark and System appearance modes are available through the user preferences panel. Four SIL Open Font License 1.1 typefaces (`Plus Jakarta Sans`, `Inter`, `JetBrains Mono`, and `Noto Sans Devanagari`) are bundled locally as subsetted `.woff2` files, so candidate browsers make zero external font requests.
 
-Outside active exams, users get an RBAC-scoped `Cmd+K` / `Ctrl+K` command palette, a consolidated academic calendar (monthly, weekly, and agenda views), a session-memory notification center, sortable data tables with column visibility and compact/comfortable density controls, dismissible workflow guides, and a collapsible sidebar. Non-sensitive visual settings (`themeMode`, `density`, `reducedMotion`, `sidebarCollapsed`, `dismissedGuides`) save to `pariksha.ui.preferences` only when a user explicitly changes a control outside an exam. Entering `/student/exams/:examId/attempt/:attemptId` unmounts global navigation, command search, notifications, and onboarding guides to leave a calm reading and telemetry view. Color contrast, keyboard focus, heading order, label-in-name semantics, and `375px` mobile reflow are verified in CI with `axe-core` and `@axe-core/playwright`.
+Outside active exams, users get an RBAC-scoped `Cmd+K` / `Ctrl+K` command palette, a consolidated academic calendar (monthly, weekly, and agenda views), a session-memory notification center, sortable data tables with column visibility and compact/comfortable density controls, dismissible workflow guides, and a collapsible sidebar. Non-sensitive visual settings (`themeMode`, `density`, `reducedMotion`, `sidebarCollapsed`, `dismissedGuides`) persist to `pariksha.ui.preferences` only when a user explicitly changes a control outside an exam. Entering `/student/exams/:examId/attempt/:attemptId` unmounts global navigation, command search, notifications, and onboarding guides, leaving a calm reading and telemetry view. Color contrast, keyboard focus, heading order, label-in-name semantics, and `375px` mobile reflow are verified in CI with `axe-core` and `@axe-core/playwright`.
+
+## Design system and brand
+
+Pariksha carries the official EOZKA brand identity. The monogram combines the EOZKA infinity motif, a graduation cap, and an open book. Brand assets live in `apps/web/public/brand/` and cover light and dark variants, the full horizontal lockup, the standalone monogram, an SVG favicon, a PNG favicon, and an Apple touch icon.
+
+The design system uses a semantic token contract defined in [docs/design-system/MASTER.md](docs/design-system/MASTER.md) and [docs/design-system/BRAND_GUIDELINES.md](docs/design-system/BRAND_GUIDELINES.md):
+
+| Token group | Light (Warm Ivory) | Dark (Obsidian Graphite) |
+|---|---|---|
+| Background default | `#F6F4EE` Warm Ivory | `#1A1C1E` Obsidian |
+| Background surface | `#FFFFFF` | `#242628` Graphite |
+| Accent primary | `#2D6A4F` Forest Emerald | `#74C69D` Sage |
+| Accent secondary | `#B8974A` Champagne Gold | `#D4AF6A` Gold |
+| Text primary | `#1A1A2E` Near Black | `#E8E6E0` Warm White |
+| Text muted | `#6B7280` | `#9CA3AF` |
+
+Typography scale: `Plus Jakarta Sans` for display headings, `Inter` for interface copy, `JetBrains Mono` for timers and numerical references. All fonts load from self-hosted `.woff2` files at `apps/web/public/fonts/`.
 
 ### Upload screening and container hardening
 
@@ -102,10 +121,10 @@ pariksha/
 │   │   ├── prisma/             # Schema and 9 sequential SQL migrations (incl. triggers)
 │   │   ├── scripts/            # Dev account, demo seed, load benchmark, and smoke scripts
 │   │   ├── src/                # Routes, services, middleware, PDF generator, and prod CLIs
-│   │   └── tests/              # 21 Vitest unit and PostgreSQL integration suites
+│   │   └── tests/              # 22 Vitest unit and PostgreSQL integration suites
 │   └── web/                    # React 18, Vite 7, Tailwind CSS, and Recharts portals
 │       ├── e2e/                # Playwright Chromium & WebKit E2E + WCAG 2.2 AA suites
-│       ├── public/             # Vector favicon and static assets
+│       ├── public/             # Brand assets, favicon, fonts, and static resources
 │       ├── src/                # Role portals, command palette, calendar, studio, & hooks
 │       └── tests/              # Vitest + React Testing Library + axe-core component suites
 ├── packages/
@@ -220,8 +239,8 @@ docker compose -p pariksha-staging --env-file "$HOME/.config/pariksha/.env.stagi
 | `npm run build` | Build `@pariksha/shared`, `@pariksha/api`, and `@pariksha/web` production bundles |
 | `npm run typecheck` | Run strict TypeScript project checks across all three workspaces |
 | `npm run lint` | Run ESLint across the monorepo (`0` errors, `0` warnings) |
-| `npm run test` | Run all `211` Vitest unit, `axe-core`, and `pariksha_test` PostgreSQL integration tests |
-| `npm run test:e2e -w @pariksha/web` | Run all `12` Playwright Chromium and WebKit E2E and WCAG 2.2 AA suites (`:4001` / `:5174`) |
+| `npm run test` | Run all `217` Vitest unit, `axe-core`, and `pariksha_test` PostgreSQL integration tests |
+| `npm run test:e2e -w @pariksha/web` | Run all `14` Playwright Chromium and WebKit E2E and WCAG 2.2 AA suites (`:4001` / `:5174`) |
 | `npm run db:migrate:deploy` | Apply pending Prisma migrations without interactive prompts |
 | `npm run db:status` | Verify Prisma migration status against the configured database |
 | `npm run db:backfill:grading` | Idempotently backfill missing objective grades on legacy finalized attempts (`-- --dry-run` supported) |
@@ -241,10 +260,10 @@ Destructive test helpers (`resetTestDatabase`) check the target database name be
 | Verification layer | Coverage | Observed baseline |
 |---|---|---|
 | Shared schema unit tests (`@pariksha/shared`) | Policy validation, dedup groups, threshold bounds | `1` file, `3/3` passing |
-| Backend integration suites (`@pariksha/api`) | Auth, CSRF, RBAC, triggers, proctoring, retakes, grading, Unicode PDF, AV fail-closed, backfill, container guards | `21` files, `182/182` passing |
-| Frontend component & a11y suites (`@pariksha/web`) | Routing, storage hygiene, lockdown hooks, Safari recovery, retake badges, command palette, calendar, `axe-core` checks | `6` files, `26/26` passing |
-| Cross-browser E2E & WCAG 2.2 AA (`Playwright`) | Multi-role workflows across Chromium and WebKit, `@axe-core/playwright` Light/Dark contrast, `375px` mobile reflow | `12/12` passing |
-| Production web bundle (`Vite`) | Route-level code splitting (`KeyedSuspense` + `React.lazy`) + subsetted `.woff2` OFL-1.1 fonts | `470.60 kB` vendor (`144.67 kB` gzip), `0` npm vulnerabilities |
+| Backend integration suites (`@pariksha/api`) | Auth, CSRF, RBAC, triggers, proctoring, retakes, grading, Unicode PDF, AV fail-closed, backfill, container guards, brand PDF letterhead | `22` files, `183/183` passing |
+| Frontend component & a11y suites (`@pariksha/web`) | Routing, storage hygiene, lockdown hooks, Safari recovery, retake badges, command palette, calendar, `axe-core` checks, brand identity and light-first | `7` files, `31/31` passing |
+| Cross-browser E2E & WCAG 2.2 AA (`Playwright`) | Multi-role workflows across Chromium and WebKit, `@axe-core/playwright` Light/Dark contrast, `375px` mobile reflow, brand light-first visual | `14/14` passing |
+| Production web bundle (`Vite`) | Route-level code splitting (`KeyedSuspense` + `React.lazy`) + subsetted `.woff2` OFL-1.1 fonts | `473.63 kB` vendor (`145.46 kB` gzip), CSS `51.30 kB` (`13.69 kB` gzip), `0` npm vulnerabilities |
 
 ## Security model and known limits
 
@@ -260,6 +279,9 @@ Socket.IO room membership and `express-rate-limit` counters currently live in No
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Database schema, PL/pgSQL triggers, API surface, and concurrency design |
 | [docs/design-system/MASTER.md](docs/design-system/MASTER.md) | Warm Ivory and Obsidian Graphite token specification, WCAG 2.2 AA contrast matrix, and typography scale |
+| [docs/design-system/BRAND_GUIDELINES.md](docs/design-system/BRAND_GUIDELINES.md) | Official EOZKA brand identity, logo usage rules, color palette, and typography |
+| [DESIGN.md](DESIGN.md) | Design token YAML contract and semantic surface mapping |
+| [PRODUCT.md](PRODUCT.md) | Platform product schema, capability inventory, and design philosophy |
 | [docs/PHASE9_OPTIONAL_WORKSTREAMS.md](docs/PHASE9_OPTIONAL_WORKSTREAMS.md) | Session-memory notification architecture and optional future Prisma schema for cross-device read receipts |
 | [docs/PROCTORING_GUIDE.md](docs/PROCTORING_GUIDE.md) | Proctoring state machine, Socket.IO events, and physical Safari/Chrome verification checklist |
 | [docs/SECURITY_LIMITATIONS.md](docs/SECURITY_LIMITATIONS.md) | Browser proctoring threat boundaries and candidate privacy guarantees |
