@@ -20,7 +20,7 @@ test.describe("Pariksha Phase 2 Live Browser Verification (pariksha_test)", () =
     // 1. Public product landing page (no internal telemetry exposed publicly)
     await page.goto("/");
     await expect(
-      page.getByText(/High-integrity online assessments engineered for academic governance/i),
+      page.getByText(/Empowering education\. Preserving integrity\./i),
     ).toBeVisible();
     await expect(page.getByText("Zero Sensitive Browser Storage")).toBeVisible();
 

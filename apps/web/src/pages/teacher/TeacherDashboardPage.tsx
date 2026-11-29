@@ -1,14 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  ArrowRight,
-  BookOpen,
-  CalendarClock,
-  CheckCircle2,
-  ClipboardCheck,
-  FilePlus2,
-  FileText,
-} from "lucide-react";
+import { ArrowRight, CheckCircle2, FilePlus2 } from "lucide-react";
 import type {
   CourseSummaryDto,
   ExamSummaryDto,
@@ -22,7 +14,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { MetricCard } from "@/components/ui/metric-card";
 import { PageHeader } from "@/components/ui/page-header";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -154,37 +145,49 @@ export function TeacherDashboardPage() {
 
       {error && <Alert variant="destructive">{error}</Alert>}
 
-      {/* Teaching & Grading Metrics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <MetricCard
-          label="Assigned Courses"
-          icon={BookOpen}
-          loading={loading}
-          value={data?.counts.assignedCourses ?? 0}
-          detail={`${data?.counts.totalEnrolledStudents ?? 0} enrolled across courses`}
-        />
-        <MetricCard
-          label="Published Assignments"
-          icon={FileText}
-          loading={loading}
-          value={data?.counts.publishedAssignments ?? 0}
-          detail={`${data?.counts.pendingSubmissions ?? 0} awaiting student upload`}
-        />
-        <MetricCard
-          label="Coursework Queue"
-          icon={CalendarClock}
-          loading={loading}
-          value={data?.counts.awaitingGrading ?? 0}
-          detail="Submitted assignments to grade"
-        />
-        <MetricCard
-          label="Subjective Exam Queue"
-          icon={ClipboardCheck}
-          loading={loading}
-          value={examAnalytics?.pendingSubjectiveCount ?? 0}
-          detail={`${examAnalytics?.finalizedAttemptsCount ?? 0} finalized exam attempts`}
-        />
-      </div>
+      {/* Editorial Continuous Productivity Ledger (Concept B) */}
+      <section
+        aria-label="Faculty Productivity Summary"
+        className="grid divide-y divide-border rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-4"
+      >
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Assigned Courses</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+            {loading ? "—" : (data?.counts.assignedCourses ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {data?.counts.totalEnrolledStudents ?? 0} enrolled across courses
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Published Assignments</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-foreground">
+            {loading ? "—" : (data?.counts.publishedAssignments ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {data?.counts.pendingSubmissions ?? 0} awaiting student upload
+          </p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Coursework Queue</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-champagne-foreground">
+            {loading ? "—" : (data?.counts.awaitingGrading ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">Submitted assignments to grade</p>
+        </div>
+
+        <div className="p-5">
+          <p className="text-xs font-medium text-muted-foreground">Subjective Exam Queue</p>
+          <p className="mt-1.5 font-display text-2xl font-semibold tabular-nums text-primary">
+            {loading ? "—" : (examAnalytics?.pendingSubjectiveCount ?? 0)}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {examAnalytics?.finalizedAttemptsCount ?? 0} finalized exam attempts
+          </p>
+        </div>
+      </section>
 
       {/* Faculty Workspace Split: Evaluation Queue + Exam Grading Matrix (8 cols) | Grading Progress & Courses (4 cols) */}
       <div className="grid gap-6 lg:grid-cols-12">

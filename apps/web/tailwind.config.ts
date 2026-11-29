@@ -80,6 +80,9 @@ const config: Config = {
           "navy-ink": "hsl(var(--brand-navy-ink))",
           gold: "hsl(var(--brand-gold))",
           "gold-deep": "hsl(var(--brand-gold-deep))",
+          institutional: "hsl(var(--institutional-navy))",
+          "institutional-foreground": "hsl(var(--institutional-navy-foreground))",
+          "institutional-gold": "hsl(var(--institutional-gold))",
         },
         success: {
           DEFAULT: "hsl(var(--success))",

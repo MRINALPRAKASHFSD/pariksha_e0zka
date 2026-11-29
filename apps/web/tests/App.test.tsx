@@ -41,7 +41,7 @@ describe("Phase 1 & Phase 2 Web UI", () => {
     render(<App />);
 
     expect(
-      screen.getByText(/High-integrity online assessments engineered for academic governance/i),
+      screen.getByText(/Empowering education\. Preserving integrity\./i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Zero Sensitive Browser Storage/i)).toBeInTheDocument();
     expect(localSetSpy).not.toHaveBeenCalled();
