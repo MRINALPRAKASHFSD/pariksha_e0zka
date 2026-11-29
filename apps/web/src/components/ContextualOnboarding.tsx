@@ -1,6 +1,5 @@
 import { Compass, X } from "lucide-react";
 import { useTheme } from "@/context/theme-context";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
 export interface OnboardingStepItem {
@@ -38,18 +37,17 @@ export function ContextualOnboarding({
   return (
     <section
       aria-label={title}
-      className="rounded-lg border border-champagne-border bg-champagne/40 p-4 text-foreground"
+      className="rounded-lg border border-champagne-border bg-champagne/35 px-4 py-3 text-foreground"
     >
       <div className="flex items-start justify-between gap-3">
-        <div className="space-y-1">
+        <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="champagne" className="gap-1">
-              <Compass className="h-3 w-3" aria-hidden="true" />
-              {badgeLabel}
-            </Badge>
-            <span className="text-xs font-semibold text-foreground">{title}</span>
+            <Compass className="h-3.5 w-3.5 shrink-0 text-champagne-foreground" aria-hidden="true" />
+            <span className="text-xs font-semibold text-foreground">
+              {badgeLabel}: {title}
+            </span>
           </div>
-          <p className="text-xs text-muted-foreground leading-relaxed">{description}</p>
+          <p className="max-w-2xl text-xs text-muted-foreground leading-relaxed">{description}</p>
         </div>
 
         <Button
@@ -58,24 +56,24 @@ export function ContextualOnboarding({
           size="sm"
           aria-label={`Dismiss ${title} guide`}
           onClick={() => dismissGuide(guideId)}
-          className="h-7 shrink-0 px-2 text-xs text-muted-foreground hover:text-foreground"
+          className="h-8 shrink-0 px-2.5 text-xs text-muted-foreground hover:text-foreground"
         >
           <X className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Dismiss</span>
         </Button>
       </div>
 
-      <ol className="mt-3 grid gap-2.5 sm:grid-cols-3">
+      <ol className="mt-3 grid divide-y divide-champagne-border/60 border-t border-champagne-border/60 pt-2.5 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {steps.map((step, index) => (
           <li
             key={step.title}
-            className="rounded-md border border-border bg-card px-3 py-2 text-xs"
+            className="py-1.5 text-xs first:pt-0 sm:px-3 sm:py-0 sm:first:pl-0 sm:last:pr-0"
           >
             <p className="font-semibold text-foreground">
               <span className="mr-1.5 font-mono text-primary">{index + 1}.</span>
               {step.title}
             </p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               {step.detail}
             </p>
           </li>

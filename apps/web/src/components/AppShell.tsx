@@ -76,6 +76,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const isExamFocusMode = /^\/student\/exams\/[^/]+\/attempt\/[^/]+/.test(location.pathname);
 
   useEffect(() => {
+    if (!mobileOpen) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onEscape);
+    return () => window.removeEventListener("keydown", onEscape);
+  }, [mobileOpen]);
+
+  useEffect(() => {
     if (isExamFocusMode) {
       setCommandOpen(false);
       return;
@@ -201,17 +210,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 title={collapsed ? item.label : undefined}
                 onClick={onNavigate}
                 className={cn(
-                  "flex items-center rounded-md px-3 py-2 text-sm font-medium transition-colors",
-                  collapsed ? "justify-center px-2" : "justify-between",
+                  "flex items-center rounded-md px-3 py-2 text-sm transition-colors",
+                  collapsed ? "justify-center px-2" : "justify-between gap-2",
                   active
-                    ? "border-l-2 border-primary bg-primary/10 text-primary"
-                    : "text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                    ? "bg-primary/10 font-semibold text-primary"
+                    : "font-medium text-muted-foreground hover:bg-muted/70 hover:text-foreground",
                 )}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
                   <Icon className="h-4 w-4 shrink-0" />
                   {!collapsed && <span className="truncate">{item.label}</span>}
                 </span>
+                {!collapsed && active && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
+                )}
               </Link>
             );
           })}
@@ -234,8 +246,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-30 border-b border-border bg-card">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 md:px-6">
             <div className="flex items-center gap-6">
-              <Link to="/">
-                <ParikshaLogo variant="full" />
+              <Link to="/" aria-label="Pariksha by EOZKA home">
+                <ParikshaLogo variant="full" size="sm" decorative />
               </Link>
               <nav aria-label="Primary navigation" className="hidden items-center gap-1 md:flex">
                 {navItems.map((item) => (
@@ -283,7 +295,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Button
                 variant="ghost"
                 size="icon"
-                className="md:hidden"
+                className="h-11 w-11 md:hidden"
                 aria-label="Open navigation menu"
                 onClick={() => setMobileOpen(true)}
               >
@@ -294,24 +306,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {mobileOpen && (
-          <div className="fixed inset-0 z-40 flex md:hidden">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Site navigation"
+            className="fixed inset-0 z-40 flex md:hidden"
+          >
             <div
               className="fixed inset-0 bg-background/80"
               onClick={() => setMobileOpen(false)}
             />
-            <aside className="relative z-50 flex w-64 flex-col border-r border-border bg-card p-4">
+            <aside className="pariksha-enter relative z-50 flex w-64 flex-col border-r border-border bg-card p-4">
               <div className="mb-4 flex items-center justify-between border-b border-border pb-3">
-                <ParikshaLogo variant="compact" />
+                <ParikshaLogo variant="compact" size="sm" />
                 <Button
                   variant="ghost"
                   size="icon"
+                  className="h-11 w-11"
                   aria-label="Close navigation menu"
                   onClick={() => setMobileOpen(false)}
                 >
                   <X className="h-4 w-4" />
                 </Button>
               </div>
-              <nav className="space-y-1">{renderNavLinks(false, () => setMobileOpen(false))}</nav>
+              <nav aria-label="Mobile navigation" className="space-y-1">
+                {renderNavLinks(false, () => setMobileOpen(false))}
+              </nav>
             </aside>
           </div>
         )}
@@ -331,13 +351,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           sidebarCollapsed ? "w-[4.5rem]" : "w-64",
         )}
       >
-        <div className="flex h-16 items-center justify-between border-b border-border px-4">
+        <div
+          className={cn(
+            "flex h-16 items-center border-b border-border",
+            sidebarCollapsed ? "justify-center px-2" : "justify-between px-4",
+          )}
+        >
           <Link
             to={user ? getHomeRouteForRole(user.role) : "/"}
             className="flex min-w-0 items-center"
-            aria-label={sidebarCollapsed ? "Pariksha Portal Home" : undefined}
+            aria-label={sidebarCollapsed ? "Pariksha by EOZKA Portal Home" : "Pariksha by EOZKA home"}
           >
-            <ParikshaLogo variant={sidebarCollapsed ? "icon" : "full"} />
+            <ParikshaLogo variant={sidebarCollapsed ? "icon" : "full"} size="sm" decorative />
           </Link>
           {!sidebarCollapsed && (
             <Button
@@ -377,7 +402,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div className="rounded-md border border-border bg-muted/45 p-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate font-medium text-foreground">{user.fullName}</p>
-                <Badge variant="default" className="text-[10px]">
+                <Badge variant="default" className="text-xs">
                   {user.role}
                 </Badge>
               </div>
@@ -391,6 +416,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <LogOut className="h-3.5 w-3.5" />
                 Sign Out
               </Button>
+              <p className="mt-2.5 text-center text-xs tracking-wide text-muted-foreground">
+                Pariksha by EOZKA
+              </p>
             </div>
           ) : user ? (
             <Button
@@ -409,24 +437,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Sidebar Drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Portal navigation"
+          className="fixed inset-0 z-40 flex md:hidden"
+        >
           <div
             className="fixed inset-0 bg-background/80"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-50 flex w-64 flex-col border-r border-border bg-card">
+          <aside className="pariksha-enter relative z-50 flex w-64 flex-col border-r border-border bg-card">
             <div className="flex h-16 items-center justify-between border-b border-border px-5">
-              <ParikshaLogo variant="compact" />
+              <ParikshaLogo variant="compact" size="sm" />
               <Button
                 variant="ghost"
                 size="icon"
+                className="h-11 w-11"
                 aria-label="Close navigation menu"
                 onClick={() => setMobileOpen(false)}
               >
                 <X className="h-4 w-4" />
               </Button>
             </div>
-            <nav className="flex-1 overflow-y-auto p-3">
+            <nav aria-label="Mobile navigation" className="flex-1 overflow-y-auto p-3">
               {renderNavLinks(false, () => setMobileOpen(false))}
             </nav>
             {user && (
@@ -456,7 +490,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden"
+              className="h-11 w-11 md:hidden"
               aria-label="Open navigation menu"
               onClick={() => setMobileOpen(true)}
             >
@@ -479,9 +513,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 </span>
               ))}
             </nav>
-            <span className="truncate text-xs font-medium text-muted-foreground sm:hidden">
-              Pariksha Portal
-            </span>
+            <Link
+              to={user ? getHomeRouteForRole(user.role) : "/"}
+              className="flex items-center sm:hidden"
+              aria-label="Pariksha by EOZKA Portal Home"
+            >
+              <ParikshaLogo variant="compact" size="xs" decorative />
+            </Link>
           </div>
 
           <div className="flex items-center gap-2">

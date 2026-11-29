@@ -32,7 +32,7 @@ interface StoredUiPreferences {
 }
 
 const DEFAULT_PREFERENCES: StoredUiPreferences = {
-  themeMode: "system",
+  themeMode: "light",
   density: "comfortable",
   reducedMotion: false,
   sidebarCollapsed: false,
@@ -62,7 +62,7 @@ function readStoredPreferences(): StoredUiPreferences {
     const themeMode: ThemeMode =
       parsed.themeMode === "light" || parsed.themeMode === "dark" || parsed.themeMode === "system"
         ? parsed.themeMode
-        : "system";
+        : "light";
     const density: WorkspaceDensity = parsed.density === "compact" ? "compact" : "comfortable";
     const reducedMotion = Boolean(parsed.reducedMotion);
     const sidebarCollapsed = Boolean(parsed.sidebarCollapsed);
@@ -116,6 +116,16 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     const root = document.documentElement;
     root.classList.toggle("dark", resolvedTheme === "dark");
     root.style.colorScheme = resolvedTheme;
+    const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      const bgToken =
+        typeof window.getComputedStyle === "function"
+          ? window.getComputedStyle(root).getPropertyValue("--background").trim()
+          : "";
+      const fallbackHsl =
+        resolvedTheme === "dark" ? "165 10% 7.8%" : "45 30.8% 94.9%";
+      themeColorMeta.setAttribute("content", `hsl(${bgToken || fallbackHsl})`);
+    }
   }, [resolvedTheme]);
 
   useEffect(() => {

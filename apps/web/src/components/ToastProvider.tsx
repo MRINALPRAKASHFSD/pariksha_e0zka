@@ -7,10 +7,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
   const pushToast = useCallback((toast: Omit<ToastItem, "id">) => {
     const id = crypto.randomUUID();
-    setToasts((prev) => [...prev, { ...toast, id }]);
+    setToasts((prev) => [...prev.slice(-1), { ...toast, id }]);
     setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 4000);
+    }, 2600);
   }, []);
 
   const clearToasts = useCallback(() => {
@@ -22,12 +22,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex w-full max-w-sm flex-col gap-2"
+        className="pointer-events-none fixed bottom-4 left-4 right-4 z-50 flex max-w-sm flex-col gap-2 sm:left-auto sm:w-full"
       >
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="flex items-start justify-between gap-3 rounded-lg border bg-card p-3.5 text-card-foreground shadow-md"
+            className="pariksha-enter pointer-events-auto flex items-start justify-between gap-3 rounded-lg border border-border bg-popover p-3.5 text-popover-foreground shadow-overlay"
           >
             <div>
               <p className="text-sm font-medium">{toast.title}</p>

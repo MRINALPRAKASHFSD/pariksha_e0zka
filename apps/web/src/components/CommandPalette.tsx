@@ -678,7 +678,7 @@ export function CommandPalette({ open, onOpenChange, disabled = false }: Command
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3 pr-11">
+        <div className="flex items-center gap-2.5 border-b border-border px-4 py-3 pr-11 focus-within:bg-muted/25">
           <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -691,7 +691,7 @@ export function CommandPalette({ open, onOpenChange, disabled = false }: Command
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            className="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+            className="w-full bg-transparent text-base text-foreground placeholder:text-muted-foreground focus:outline-none md:text-sm"
           />
           {loading && <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" />}
         </div>
